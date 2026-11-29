@@ -284,64 +284,67 @@ const HAENGT = LEN.oa + LEN.ua - 0.1;
   };
 }
 
-// 11 Bankdrücken (LH)
+// 11 Bankdrücken (LH) – Stange von der Seite: Scheibe als Kreis
 {
-  const H = [88, 105], FU = [106, 133], g0 = [58, 74.5], g1 = [62, 88.5];
+  const H = [88, 105], FU = [106, 133], lo = [61, 93], hi = [58, 74.5];
   const pose = (g) => ({ h: H, r: 180, hand: g, fuss: FU, fa: 0 });
+  const scheibe = (g) => Ci(g, 10, 'ub-gp') + Ci(g, 4.5, 'ub-gp') + Ci(g, 2, 'ub-gf');
   D['bankdruecken-lh'] = {
     text: 'Flach auf der Bank liegen, Stange von der Brust nach oben drücken, Füße fest am Boden.',
-    start: pose(g0), ende: pose(g1),
-    kontakte: [['s', 'hand', g0], ['e', 'hand', g1], ['s', 'fuss', FU], ['e', 'fuss', FU]],
+    start: pose(lo), ende: pose(hi),
+    kontakte: [['s', 'hand', lo], ['e', 'hand', hi], ['s', 'fuss', FU], ['e', 'fuss', FU]],
     boden: ['fuss'],
-    geraet: () => Pd([40, 112], [116, 112], 8) + Lg([48, 116], [48, F], 3) + Lg([108, 116], [108, F], 3) + Lg([30, 70], [30, F], 3) + Lg([30, 78], [40, 78], 3)
-      + Lh(g0) + geist(Lh(g1)) + Bo(),
-    pfeil: () => [[[g1[0] + 26, g1[1] + 4], [g0[0] + 26, g0[1] - 2], 0]],
+    geraet: () => Pd([40, 112], [116, 112], 8) + Lg([48, 116], [48, F], 3) + Lg([108, 116], [108, F], 3)
+      + Lg([32, 62], [32, F], 3) + Lg([32, 78], [43, 78], 3) + Lg([32, 62], [40, 62], 3) + scheibe(lo) + geist(scheibe(hi)) + Bo(),
+    pfeil: () => [[[hi[0] + 27, lo[1] + 2], [hi[0] + 27, hi[1] - 4], 0]],
   };
 }
 
 // 12 Bankdrücken (KH)
 {
-  const H = [88, 105], FU = [106, 133], g0 = [58, 74.5], g1 = [62, 88.5];
+  const H = [88, 105], FU = [106, 133], lo = [61, 93], hi = [58, 74.5];
   const pose = (g) => ({ h: H, r: 180, hand: g, fuss: FU, fa: 0 });
   D['bankdruecken-kh'] = {
     text: 'Flach auf der Bank liegen, Kurzhanteln von der Brust nach oben drücken, Füße fest am Boden.',
-    start: pose(g0), ende: pose(g1),
-    kontakte: [['s', 'hand', g0], ['e', 'hand', g1], ['s', 'fuss', FU], ['e', 'fuss', FU]],
+    start: pose(lo), ende: pose(hi),
+    kontakte: [['s', 'hand', lo], ['e', 'hand', hi], ['s', 'fuss', FU], ['e', 'fuss', FU]],
     boden: ['fuss'],
-    geraet: () => Pd([40, 112], [116, 112], 8) + Lg([48, 116], [48, F], 3) + Lg([108, 116], [108, F], 3) + Kh(g0) + geist(Kh(g1)) + Bo(),
-    pfeil: () => [[[g1[0] + 22, g1[1] + 4], [g0[0] + 22, g0[1] - 2], 0]],
+    geraet: () => Pd([40, 112], [116, 112], 8) + Lg([48, 116], [48, F], 3) + Lg([108, 116], [108, F], 3) + geist(KhG(hi)) + Bo(),
+    vorn: () => KhG(lo),
+    pfeil: () => [[[hi[0] + 22, lo[1] + 2], [hi[0] + 22, hi[1] - 4], 0]],
   };
 }
 
 // 13 Schrägbankdrücken (KH)
 {
-  const H = [78, 106], R = -135, FU = [100, 133], g0 = [58.1, 53], g1 = [68, 78];
+  const H = [78, 106], R = -135, FU = [100, 133], hi = [58.1, 53], lo = [68, 78];
   const pose = (g) => ({ h: H, r: R, hand: g, fuss: FU, fa: 0 });
+  const RT = 135;
   D['schraegbankdruecken-kh'] = {
     text: 'Auf der schrägen Bank sitzen, Kurzhanteln auf Schulterhöhe, schräg nach oben drücken.',
-    start: pose(g0), ende: pose(g1),
-    kontakte: [['s', 'hand', g0], ['e', 'hand', g1], ['s', 'fuss', FU], ['e', 'fuss', FU]],
+    start: pose(lo), ende: pose(hi),
+    kontakte: [['s', 'hand', lo], ['e', 'hand', hi], ['s', 'fuss', FU], ['e', 'fuss', FU]],
     boden: ['fuss'],
-    geraet: () => Pd(plus(plus(H, RT0(), 8), -135, -2), plus(plus(H, RT0(), 8), -135, 38), 8) + Pd([64, 114], [96, 114], 7) + Lg([70, 118], [70, F], 3) + Lg([92, 118], [92, F], 3)
-      + Lg(plus(plus(H, RT0(), 8), -135, 10), [52, F], 3) + Kh(g0) + geist(Kh(g1)) + Bo(),
-    pfeil: () => [[[g1[0] + 12, g1[1] - 2], [g0[0] + 12, g0[1] + 6], 0]],
+    geraet: () => Pd(plus(plus(H, RT, 8), -135, -2), plus(plus(H, RT, 8), -135, 38), 8) + Pd([64, 114], [96, 114], 7) + Lg([70, 118], [70, F], 3) + Lg([92, 118], [92, F], 3)
+      + Lg(plus(plus(H, RT, 8), -135, 10), [52, F], 3) + geist(KhG(hi)) + Bo(),
+    vorn: () => KhG(lo),
+    pfeil: () => [[[hi[0] + 15, lo[1] - 6], [hi[0] + 15, hi[1] + 2], 0]],
   };
-  function RT0() { return 135; }
 }
 
 // 14 Butterfly (Frontansicht)
 {
   const H = [100, 100];
   const bein = [[114, 112], [114, 132]];
-  const s = { h: H, bein, armE: [[128, 70], [128, 54]] };
-  const e = { h: H, bein, armE: [[118, 73], [106, 61]] };
+  const s = { h: H, bein, armE: [[130, 70], [130, 54]] };
+  const e = { h: H, bein, armE: [[121, 84], [104, 73]] };
   const padR = (b) => Pd(b.p.ell, b.p.hand, 6);
   D.butterfly = {
     ansicht: 'front', text: 'Aufrecht sitzen, Unterarme an die Polster, beide Arme vor der Brust zusammenführen.',
     start: s, ende: e, kontakte: [],
     geraet: (c) => Pd([100, 60], [100, 104], 14) + Pd([88, 106], [112, 106], 6) + Lg([100, 108], [100, F], 3)
       + padR(c.s) + Pd(c.s.p.ellL, c.s.p.handL, 6) + geist(padR(c.e) + Pd(c.e.p.ellL, c.e.p.handL, 6)) + Bo(),
-    pfeil: (c) => [[c.s.p.handR, c.e.p.handR, -8], [c.s.p.handL, c.e.p.handL, 8]],
+    pfeil: (c) => [[plus(c.s.p.handR, 20, 6), [c.e.p.handR[0] + 8, c.e.p.handR[1] - 8], -12], [plus(c.s.p.handL, 160, 6), [c.e.p.handL[0] - 8, c.e.p.handL[1] - 8], 12]],
   };
 }
 
