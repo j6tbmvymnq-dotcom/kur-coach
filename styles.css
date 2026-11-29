@@ -685,6 +685,8 @@ body.im-training .toast { bottom: calc(var(--sa-bottom) + 100px); }
 .ub-hinten { opacity: .85; }
 .ub-kopf { fill: var(--text); }
 .ub-geist { opacity: .45; }
+.ub-k.ub-geist .ub-rumpf, .ub-k.ub-geist .ub-hinten, .ub-k.ub-geist .ub-glied, .ub-k.ub-geist .ub-arm { stroke: var(--accent); opacity: 1; }
+.ub-k.ub-geist .ub-kopf { fill: var(--accent); }
 .ub-pf { stroke: var(--accent); }
 .ub-pfk { fill: var(--accent); stroke: var(--accent); }
 .ub-muskel { fill: var(--orange); stroke: var(--orange); }

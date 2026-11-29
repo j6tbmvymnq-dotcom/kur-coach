@@ -106,6 +106,7 @@ const Bo = () => Lg([16, F], [184, F], 2);
 const geist = (s) => `<g class="ub-geist" opacity=".45">${s}</g>`;
 const Griff = (c) => Ci(c, 3, 'ub-gf');
 const Kh = (c) => `<path class="ub-gp" d="M${P([c[0] - 8, c[1]])}L${P([c[0] + 8, c[1]])}" stroke-width="3"/><path class="ub-gp" d="M${P([c[0] - 8, c[1] - 6.5])}L${P([c[0] - 8, c[1] + 6.5])}M${P([c[0] + 8, c[1] - 6.5])}L${P([c[0] + 8, c[1] + 6.5])}" stroke-width="5" stroke-linecap="butt"/>`;
+const KhG = (c) => `<path class="ub-gp" d="M${P([c[0] - 6, c[1]])}L${P([c[0] + 6, c[1]])}" stroke-width="3.5"/><path class="ub-gp" d="M${P([c[0] - 7, c[1] - 6])}L${P([c[0] - 7, c[1] + 6])}M${P([c[0] + 7, c[1] - 6])}L${P([c[0] + 7, c[1] + 6])}" stroke-width="6" stroke-linecap="butt"/>`;
 const Lh = (c) => `<path class="ub-g" d="M${P([c[0] - 24, c[1]])}L${P([c[0] + 24, c[1]])}" stroke-width="2.5"/><path class="ub-gp" d="M${P([c[0] - 17, c[1] - 8])}L${P([c[0] - 17, c[1] + 8])}M${P([c[0] + 17, c[1] - 8])}L${P([c[0] + 17, c[1] + 8])}M${P([c[0] - 22, c[1] - 6])}L${P([c[0] - 22, c[1] + 6])}M${P([c[0] + 22, c[1] - 6])}L${P([c[0] + 22, c[1] + 6])}" stroke-width="3.6" stroke-linecap="butt"/>`;
 
 // ---------- Übungs-Definitionen ----------
@@ -120,12 +121,12 @@ const HAENGT = LEN.oa + LEN.ua - 0.1;
 {
   const H = [60, 104], RT = -105, G = [52, 94];
   const A0 = [88, 98], A1 = [100, 98], fa = -90;
-  const platte = (x) => Pd([x + 6, 80], [x + 6, 118], 5) + Lg([x + 6, 118], [x + 6, 124], 3);
+  const platte = (x) => Pd([x + 6, 72], [x + 6, 118], 7) + Lg([x + 6, 118], [x + 6, 124], 3);
   D.beinpresse = {
     text: 'Rücken an die Lehne, Füße flach auf die Platte, Platte mit den Beinen wegdrücken.',
     start: { h: H, r: RT, hand: G, fuss: A0, fa }, ende: { h: H, r: RT, hand: G, fuss: A1, fa },
     kontakte: [['s', 'hand', G], ['e', 'hand', G], ['s', 'fuss', A0], ['e', 'fuss', A1]],
-    geraet: () => Lg([86, 124], [158, 124], 3) + Pd([46, 111], [76, 111], 7) + Pd(plus([54, 108], RT - 90, 7), plus(plus([54, 108], RT - 90, 7), RT, 40), 8)
+    geraet: () => Lg([58, 124], [162, 124], 3) + Pd([46, 111], [76, 111], 7) + Pd(plus([54, 108], RT - 90, 7), plus(plus([54, 108], RT - 90, 7), RT, 40), 8)
       + Lg([58, 115], [58, F], 3) + platte(88) + geist(platte(100)) + Griff(G) + Bo(),
     pfeil: () => [[[A0[0] + 20, 98], [A1[0] + 32, 98], 0]],
   };
@@ -133,31 +134,36 @@ const HAENGT = LEN.oa + LEN.ua - 0.1;
 
 // 2 Hackenschmidt-Kniebeuge
 {
-  const H0 = [90, 95], H1 = [93, 114], R = -100, A = [100, 133];
+  const R = -105, RD = 75, A = [112, 133];
+  const H0 = [94, 97], H1 = [99, 117];
   const g = (h) => so(h, R, 10, 8);
-  const pad = (h) => Pd(plus(plus(h, R - 90, 8), R, 4), plus(plus(h, R - 90, 8), R, 36), 8);
+  const pad = (h) => Pd(plus(plus(h, R - 90, 8), R, 6), plus(plus(h, R - 90, 8), R, 42), 8);
+  const schPad = (h) => { const s = schulter(h, R), b = plus(s, R - 90, 3); return Lg(plus(b, R, -4), plus(b, R, 3), 7).replace('class="ub-g"', 'class="ub-gp"'); };
   D['hackenschmidt-kniebeuge'] = {
     text: 'Schultern unter die Polster, Füße auf die Platte, in die Kniebeuge gehen und wieder hochdrücken.',
     start: { h: H0, r: R, hand: g(H0), fuss: A }, ende: { h: H1, r: R, hand: g(H1), fuss: A },
     kontakte: [['s', 'hand', g(H0)], ['e', 'hand', g(H1)], ['s', 'fuss', A], ['e', 'fuss', A]],
     geraet: () => {
-      const base = plus(H0, 170, 16);
-      return Lg(plus(base, 80, -62), plus(base, 80, 40), 3) + Pd([80, 135], [124, 135], 4) + pad(H0) + geist(pad(H1)) + Griff(g(H0)) + geist(Griff(g(H1))) + Bo();
+      const b = plus(H0, R - 90, 14);
+      return Lg(plus(b, RD, -62), [plus(b, RD, 36)[0], 134], 3) + Pd([88, 135], [132, 135], 6) + pad(H0) + geist(pad(H1)) + Griff(g(H0)) + geist(Griff(g(H1))) + Bo();
     },
-    pfeil: () => [[so(H0, R, -22, 2), so(H1, R, -22, 2), 0]],
+    vorn: () => schPad(H0),
+    pfeil: () => [[plus(H0, R - 90, 28), plus(H1, R - 90, 28), 0]],
   };
 }
 
 // 3 Multipresse-Kniebeuge
 {
-  const H0 = [98, 94], R0 = -86, H1 = [82, 114], R1 = -55, A = [100, 133];
-  const g0 = so(H0, R0, -5, 3), g1 = so(H1, R1, -5, 3);
+  const H0 = [100, 94], R0 = -90, H1 = [84, 116], R1 = -60, A = [104, 133], RX = 68;
+  const g0 = so(H0, R0, -4, 2), g1 = so(H1, R1, -4, 2);
+  const bar = (g) => Lg([RX, g[1]], g, 2.5) + Ci(g, 8, 'ub-gp') + Ci(g, 2.5, 'ub-gf');
   D['multipresse-kniebeuge'] = {
     text: 'Stange auf den oberen Rücken, Füße etwas vor den Körper, in die Kniebeuge gehen und aufrichten.',
-    start: { h: H0, r: R0, hand: g0, fuss: A }, ende: { h: H1, r: R1, hand: g1, fuss: A },
+    start: { h: H0, r: R0, hand: g0, fuss: A, av: 1 }, ende: { h: H1, r: R1, hand: g1, fuss: A, av: 1 },
     kontakte: [['s', 'hand', g0], ['e', 'hand', g1], ['s', 'fuss', A], ['e', 'fuss', A]],
     boden: ['fuss'],
-    geraet: () => Lg([84, 22], [84, F], 3) + Lg([84, g0[1]], g0, 2.5) + Ci(g0, 5, 'ub-gf') + geist(Lg([84, g1[1]], g1, 2.5) + Ci(g1, 5, 'ub-gf')) + Bo(),
+    geraet: () => Lg([RX, 22], [RX, F], 3) + Lg([RX - 5, 50], [RX + 5, 50], 2) + Lg([RX - 5, 80], [RX + 5, 80], 2) + Lg([RX - 5, 108], [RX + 5, 108], 2) + bar(g0) + geist(bar(g1)) + Bo(),
+    vorn: () => Ci(g0, 4, 'ub-gf'),
     pfeil: () => [[so(H0, R0, 22, 4), so(H1, R1, 22, 4), 0]],
   };
 }
@@ -165,15 +171,16 @@ const HAENGT = LEN.oa + LEN.ua - 0.1;
 // 4 Ausfallschritte (KH)
 {
   const H0 = [100, 96], H1 = [100, 113], FV = [116, 133], FH = [80, 127];
-  const g = (h) => so(h, -90, 6, HAENGT);
+  const g = (h) => so(h, -90, 3, HAENGT - 0.8);
   D['ausfallschritte-kh'] = {
     text: 'Mit Kurzhanteln in den Händen weit ausschreiten, hinteres Knie Richtung Boden senken, wieder hochdrücken.',
     start: { h: H0, r: -90, hand: g(H0), fuss: FV, fuss2: FH, fa: 0, fa2: 70 },
     ende: { h: H1, r: -90, hand: g(H1), fuss: FV, fuss2: FH, fa: 0, fa2: 70 },
     kontakte: [['s', 'hand', g(H0)], ['e', 'hand', g(H1)], ['s', 'fuss', FV], ['e', 'fuss', FV], ['s', 'fuss2', FH], ['e', 'fuss2', FH]],
     boden: ['fuss'],
-    geraet: () => Kh(g(H0)) + geist(Kh(g(H1))) + Bo(),
-    pfeil: () => [[[62, 64], [62, 84], 0]],
+    geraet: () => geist(KhG(g(H1))) + Bo(),
+    vorn: () => KhG(g(H0)),
+    pfeil: () => [[[88, 84], [88, 106], 0]],
   };
 }
 
@@ -184,11 +191,11 @@ const HAENGT = LEN.oa + LEN.ua - 0.1;
   const pad = (a) => Ci(plus(plus(knie, a, 15), a - 90, 5.5), 4.5, 'ub-gf');
   D.beinstrecker = {
     text: 'Aufrecht sitzen, Polster über den Knöcheln, Unterschenkel nach vorn bis fast gestreckt anheben.',
-    start: { h: H, r: R, hand: G, bein: [2, 85], fa: -5 }, ende: { h: H, r: R, hand: G, bein: [2, 4], fa: -85 },
+    start: { h: H, r: R, hand: G, bein: [2, 90], fa: -5 }, ende: { h: H, r: R, hand: G, bein: [2, 4], fa: -85 },
     kontakte: [['s', 'hand', G], ['e', 'hand', G]],
     geraet: () => Pd([50, 108], [88, 108], 7) + Pd([51, 66], [55, 104], 8) + Lg([70, 112], [70, F], 3) + Griff(G)
-      + pad(85) + geist(pad(4)) + Lg(plus(knie, 85, 15), [86, 110], 2) + Bo(),
-    pfeil: () => [[plus(sa(85), 85, 8), plus(sa(4), 4, 8), -14]],
+      + pad(90) + geist(pad(4) + Lg(plus(plus(knie, 4, 15), -86, 5.5), [86, 110], 2)) + Lg(plus(plus(knie, 90, 15), 0, 5.5), [86, 110], 2) + Ci([86, 110], 3, 'ub-gf') + Bo(),
+    pfeil: () => [[plus(sa(90), -5, 11), plus(sa(4), 4, 11), -14]],
   };
 }
 
@@ -581,8 +588,9 @@ export function muskelPunkte(m, b) {
 // ---------- Zeichnen ----------
 const FARBE = { rumpf: '#c9d5ce', glied: '#e8efeb', arm: '#e8efeb', hinten: '#b8c6bf' };
 function figurSvg(b, klasse) {
-  const teile = b.segs.map((s) => `<path class="ub-${s.k}" d="M${s.pts.map(P).join('L')}" stroke-width="${s.w}" stroke="${FARBE[s.k]}"/>`).join('');
-  const kopf = `<circle class="ub-kopf" cx="${r1(b.kopf[0])}" cy="${r1(b.kopf[1])}" r="${LEN.kopf}" fill="#e8efeb" stroke="none"/>`;
+  const geist = klasse === 'ub-geist';
+  const teile = b.segs.map((s) => `<path class="ub-${s.k}" d="M${s.pts.map(P).join('L')}" stroke-width="${s.w}" stroke="${geist ? '#4cc38a' : FARBE[s.k]}"/>`).join('');
+  const kopf = `<circle class="ub-kopf" cx="${r1(b.kopf[0])}" cy="${r1(b.kopf[1])}" r="${LEN.kopf}" fill="${geist ? '#4cc38a' : '#e8efeb'}" stroke="none"/>`;
   return `<g class="ub-k ${klasse}" fill="none" stroke-linecap="round" stroke-linejoin="round">${kopf}${teile}</g>`;
 }
 function pfeilSvg(sp) {
@@ -617,8 +625,9 @@ export function bildSvg(def, name, muskeln) {
   const c = berechne(def);
   const teile = [];
   teile.push(`<g class="ub-geraet" fill="none" stroke-linecap="round" stroke-linejoin="round">${def.geraet(c)}</g>`);
-  if (c.e) teile.push(figurSvg(c.e, 'ub-geist').replace('class="ub-k ub-geist"', `class="ub-k ub-geist" style="opacity:${def.geistOp ?? 0.45}"`));
+  if (c.e) teile.push(figurSvg(c.e, 'ub-geist').replace('class="ub-k ub-geist"', `class="ub-k ub-geist" style="opacity:${def.geistOp ?? 0.75}"`));
   teile.push(figurSvg(c.s, 'ub-start'));
+  if (def.vorn) teile.push(`<g class="ub-geraet" fill="none" stroke-linecap="round" stroke-linejoin="round">${def.vorn(c)}</g>`);
   for (const m of (muskeln || [])) {
     for (const q of muskelPunkte(m, c.s)) teile.push(`<circle class="ub-muskel" cx="${r1(q[0])}" cy="${r1(q[1])}" r="4.2" fill="#f0a04b" fill-opacity=".8" stroke="#f0a04b"/>`);
   }
