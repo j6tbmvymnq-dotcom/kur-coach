@@ -1,13 +1,14 @@
 import { mergeKatalog, ueberschreibung, baueHistorie, historie, aufwaermModus, planAus, zeilen, vorschlagFuer,
-  laufendesTraining, startTraining, beendeTraining, speichereSatz, zusammenfassung, trainingsText, bestwerteListe, zeitPhase } from '../gym.js';
+  laufendesTraining, startTraining, beendeTraining, speichereSatz, zusammenfassung, trainingsText, bestwerteListe, zeitPhase, aufwaermSpec, pruefeGym, wendeGymAn } from '../gym.js';
 
 function fakeDb(start = {}) {
-  const t = { uebungen: [], trainings: [], saetze: [], ...start };
+  const t = { uebungen: [], trainings: [], saetze: [], profil: [], ...start };
   let n = 0;
   return {
     t,
     neueId: (p) => `${p}-${++n}`,
     async all(tab, f) { return t[tab].filter((r) => !r.geloescht && (!f || f(r))); },
+    async get(tab, id) { return (t[tab] || []).find((r) => r.id === id) || null; },
     async byDatum(tab, d) { return t[tab].filter((r) => !r.geloescht && r.datum === d); },
     async put(tab, row) { const i = t[tab].findIndex((r) => r.id === row.id); const r = { ...row, geloescht: false }; if (i >= 0) t[tab][i] = r; else t[tab].push(r); return r; },
     async patch(tab, id, f) { let r = t[tab].find((x) => x.id === id); if (!r) { r = { id }; t[tab].push(r); } Object.assign(r, f); return r; },
@@ -128,4 +129,60 @@ export default async function (t) {
   t.gleich([zeitPhase(0, 30, 3000).phase, zeitPhase(0, 30, 3000).rest], ['lauf', 30], 'Lauf beginnt nach dem Vorlauf');
   t.gleich(zeitPhase(0, 30, 3000 + 12500), { phase: 'lauf', rest: 18, gehalten: 12 }, 'Restzeit aufgerundet, gehalten abgerundet');
   t.gleich(zeitPhase(0, 30, 40000), { phase: 'fertig', rest: 0, gehalten: 30 }, 'fertig nach Ablauf (auch bei Drift)');
+
+  t.gruppe('Gym: Aufwärmen Körpergewicht/assistiert');
+  const KZ = { id: 'klimmzug-assistiert', name: 'Klimmzug assistiert', kategorie: 'ruecken', typ: 'grund', schrittweite_kg: 5, wdh_min: 8, wdh_max: 12 };
+  const sp = aufwaermSpec(KZ);
+  t.gleich(sp.map((x) => [x.saetze, x.wdh]), [[2, 8], [1, 3]], 'Klimmzug assistiert: 2x8 + 1x3');
+  t.wahr(sp[1].text.includes('Unterstützung'), 'assistiert: mehr Unterstützung');
+  t.wahr(aufwaermSpec({ id: 'klimmzug', name: 'Klimmzug' })[1].text.includes('Reserve'), 'Klimmzug frei: Reserve');
+  t.gleich(aufwaermSpec({ id: 'x', name: 'Handstand-Liegestütz' }).length, 2, 'Handstand-Liegestütz Standard');
+  t.gleich(aufwaermSpec(KAT[0]), null, 'normale Übung: kein Spezial-Aufwärmen');
+  t.gleich(aufwaermSpec(KAT[0], { aufwaermen: { a: [{ text: 'X', saetze: 2, wdh: 5 }] } })[0].saetze, 2, 'Überschreibung per einstellungen.gym.aufwaermen');
+  const zk = zeilen({ uebung: KZ, vorschlag: vorschlagFuer(KZ, [], null, 3), aufwaermen: aufwaermSpec(KZ) });
+  const wk = zk.filter((r) => r.typ === 'aufwaermen');
+  t.gleich(wk.length, 3, 'Aufwärmzeilen: 2 + 1');
+  t.wahr(wk.every((r) => r.gewicht === null && r.ohneGewicht && r.text), 'ohne Gewicht, mit Text');
+  const zk2 = zeilen({ uebung: KZ, vorschlag: { ...vorschlagFuer(KZ, [], null, 3), gewicht: 40 } });
+  t.wahr(zk2.filter((r) => r.typ === 'aufwaermen').every((r) => r.ohneGewicht), 'assistiert: nie prozentuale Aufwärmsätze');
+  const hk = baueHistorie([sz('w1', 'tx', 'klimmzug-assistiert', 'aufwaermen', 1, null, 8, null, '2026-11-20T10:00:00Z'), sz('w2', 'tx', 'klimmzug-assistiert', 'arbeit', 1, 40, 8, 1, '2026-11-20T10:05:00Z')], [{ id: 'tx', datum: '2026-11-20' }]);
+  t.gleich(vorschlagFuer(KZ, hk.get('klimmzug-assistiert').map((g) => g.saetze), null).gewicht, 40, 'Aufwärmsätze ohne Gewicht stören den Vorschlag nicht');
+
+  t.gruppe('Gym: statistik_ab');
+  const ss0 = [sz('o1', 't1', 'a', 'arbeit', 1, 50, 10, null, '2026-11-20T10:00:00Z'), sz('o2', 't2', 'a', 'arbeit', 1, 80, 10, null, '2026-11-29T10:00:00Z'), sz('o3', 't1', 'b', 'arbeit', 1, 20, 10, null, '2026-11-20T10:00:00Z')];
+  const tr0 = [{ id: 't1', datum: '2026-11-20' }, { id: 't2', datum: '2026-11-29' }];
+  const h0 = baueHistorie(ss0, tr0, null, { a: '2026-11-29' });
+  t.gleich(h0.get('a').map((g) => g.datum), ['2026-11-29'], 'ältere Sätze der Übung ausgeblendet');
+  t.gleich(h0.get('b').length, 1, 'andere Übungen unberührt');
+  t.gleich(ss0.length, 3, 'Rohsätze bleiben');
+
+  t.gruppe('Gym: Startgewicht');
+  const BZ = { id: 'bizeps-kabel', name: 'Bizeps Kabel', typ: 'isolation', schrittweite_kg: 1.25, wdh_min: 10, wdh_max: 15 };
+  const alt = [[sz('q1', 'tz', 'bizeps-kabel', 'arbeit', 1, 10, 12, null, '2026-11-20T10:00:00Z')]];
+  const sg = { kg: 15, gesetzt_at: '2026-11-29T08:00:00Z' };
+  const vs = vorschlagFuer(BZ, alt, null, null, { startgewicht: sg });
+  t.gleich(vs.gewicht, 15, 'Startgewicht ersetzt Vorschlag');
+  t.wahr(vs.grund.includes('Startgewicht vom Coach: 15 kg'), 'Grund-Text');
+  const alt2 = [[sz('q2', 'tz2', 'bizeps-kabel', 'arbeit', 1, 15, 12, null, '2026-11-29T12:00:00Z')], ...alt];
+  t.wahr(!vorschlagFuer(BZ, alt2, null, null, { startgewicht: { kg: 99, gesetzt_at: sg.gesetzt_at } }).grund.includes('Startgewicht'), 'Startgewicht verfällt nach Einheit');
+
+  t.gruppe('Gym: KURLOG gym (prüfen/tauschen/anwenden)');
+  const LST = [{ id: 'brustpresse-maschine', name: 'Brustpresse' }, { id: 'butterfly', name: 'Butterfly' }, { id: 'bizeps-kabel', name: 'Bizeps Kabel' }];
+  const pg = pruefeGym({ tauschen: [{ datum: '2026-11-29', a: 'Brustpresse', b: 'butterfly' }, { datum: '2026-11-29', a: 'nix', b: 'butterfly' }],
+    statistik_ab: { 'bizeps-kabel': '2026-11-29' }, startgewicht: { 'bizeps-kabel': 15 }, notiz: { 'bizeps-kabel': 'Maschine vom 29.11. verwenden' } }, LST, new Date('2026-11-29T09:00:00Z'));
+  t.gleich(pg.tauschen.length, 1, 'Name case-insensitive aufgelöst, Unbekanntes übersprungen');
+  t.gleich(pg.warnungen.length, 1, 'Warnung für unbekannte Übung');
+  t.wahr(pg.zeilen.includes('29.11.: Sätze Brustpresse ↔ Butterfly getauscht') && pg.zeilen.includes('Startgewicht Bizeps Kabel 15 kg') && pg.zeilen.includes('Bizeps Kabel: Statistik ab 29.11.'), 'Vorschau-Zeilen');
+  t.gleich(pg.startgewicht['bizeps-kabel'].gesetzt_at, '2026-11-29T09:00:00.000Z', 'Zahl -> gesetzt_at jetzt');
+  const gdb = fakeDb({ trainings: [{ id: 'tg', datum: '2026-11-29', art: 'kraft' }, { id: 'th', datum: '2026-11-28', art: 'kraft' }],
+    saetze: [{ id: 's1', training_id: 'tg', uebung_id: 'brustpresse-maschine', reihenfolge: 2 }, { id: 's2', training_id: 'tg', uebung_id: 'butterfly', reihenfolge: 3 },
+      { id: 's3', training_id: 'th', uebung_id: 'butterfly', reihenfolge: 3 }], profil: [{ id: 'me', einstellungen: { plan: { x: 1 } } }] });
+  gdb.get = async (tab, id) => gdb.t[tab].find((r) => r.id === id) || null;
+  const nW = await wendeGymAn(gdb, pg, { basis: new Map() });
+  t.gleich(gdb.t.saetze.map((x) => x.uebung_id), ['butterfly', 'brustpresse-maschine', 'butterfly'], 'Tausch nur am angegebenen Datum');
+  t.gleich(gdb.t.saetze.slice(0, 2).map((x) => x.reihenfolge), [3, 2], 'Reihenfolge mitgetauscht');
+  const pr = gdb.t.profil[0].einstellungen;
+  t.gleich([pr.plan.x, pr.gym.statistik_ab['bizeps-kabel'], pr.gym.startgewicht['bizeps-kabel'].kg], [1, '2026-11-29', 15], 'einstellungen.gym gemerged, plan bleibt');
+  t.gleich(gdb.t.uebungen[0].notiz, 'Maschine vom 29.11. verwenden', 'Notiz als Übungs-Override');
+  t.wahr(nW > 0, 'wendeGymAn zählt');
 }

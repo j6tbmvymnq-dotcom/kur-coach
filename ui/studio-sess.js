@@ -14,7 +14,8 @@ const katName = (k) => KATEGORIEN[k] || k || 'Sonstige';
 export async function zeigeSession(S, training) {
   const db = S.db;
   let saetze = await db.all('saetze', (s) => s.training_id === training.id);
-  const hist = await gym.historieAlle(db, training.id);
+  let hist = await gym.historieAlle(db, training.id);
+  let gymE = (await db.get('profil', 'me'))?.einstellungen?.gym || {};
   let plan = gym.planAus(training, S.vorlagen, saetze);
   let idx = 0;
   const extra = {};              // uebung_id -> zusätzliche Arbeitssätze
@@ -33,8 +34,8 @@ export async function zeigeSession(S, training) {
     const p = plan[i];
     const u = uebungVon(p.uebung_id);
     const einheiten = (hist.get(u.id) || []).map((g) => g.saetze);
-    const v = gym.vorschlagFuer(u, einheiten, readiness, p.saetze);
-    const rows = gym.zeilen({ uebung: u, vorschlag: v, modus: gym.aufwaermModus(plan, i, S.katalog), erledigt: eigene(u.id), extra: extra[u.id] || 0 });
+    const v = gym.vorschlagFuer(u, einheiten, readiness, p.saetze, { startgewicht: gymE.startgewicht?.[u.id] });
+    const rows = gym.zeilen({ uebung: u, vorschlag: v, modus: gym.aufwaermModus(plan, i, S.katalog), erledigt: eigene(u.id), extra: extra[u.id] || 0, aufwaermen: gym.aufwaermSpec(u, gymE) });
     return { p, u, v, rows, einheiten };
   }
 
@@ -44,9 +45,10 @@ export async function zeigeSession(S, training) {
   async function haken(row, d, dr) {
     const { u, v } = d;
     const cardio = gym.istCardio(u), ohne = gym.ohneGewicht(u);
-    const gewicht = cardio ? null : ohne ? 0 : calc.zahl(dr.gewicht);
+    const kein = row.ohneGewicht === true;
+    const gewicht = cardio || kein ? null : ohne ? 0 : calc.zahl(dr.gewicht);
     const wdh = calc.zahl(dr.wdh);
-    if (!cardio && !ohne && (gewicht == null || gewicht < 0)) { toast('Bitte zuerst das Gewicht eingeben.'); return; }
+    if (!cardio && !ohne && !kein && (gewicht == null || gewicht < 0)) { toast('Bitte zuerst das Gewicht eingeben.'); return; }
     if (wdh == null || wdh <= 0) { toast(cardio ? 'Bitte die Minuten eingeben.' : 'Bitte die Wiederholungen eingeben.'); return; }
     const pause = cardio ? null : calc.pausenDauer(row.typ, u.typ);
     try {
@@ -92,7 +94,7 @@ export async function zeigeSession(S, training) {
   }
 
   function satzBearbeiten(s, u) {
-    const cardio = gym.istCardio(u), ohne = gym.ohneGewicht(u);
+    const cardio = gym.istCardio(u), ohne = gym.ohneGewicht(u) || (s.typ === 'aufwaermen' && s.gewicht == null && !cardio);
     sheet(`${u.name}: ${s.typ === 'aufwaermen' ? 'Aufwärmen' : 'Satz'} ${s.satz_nr}`, (body, close) => {
       const g = zahlInput(s.gewicht), w = zahlInput(s.wdh, { ganz: true }), r = zahlInput(s.rir, { ganz: true, platzhalter: '0–4' });
       const speichern = async () => {
@@ -134,7 +136,36 @@ export async function zeigeSession(S, training) {
         close(); zeichne();
       };
       body.append(feld('Geräteeinstellung', e, 'Sitzhöhe, Polster, Griff … – das nächste Mal siehst du sie hier.'), feld('Notiz', n),
-        h('button', { type: 'button', class: 'btn primaer gross', onclick: speichern }, 'Speichern'));
+        h('button', { type: 'button', class: 'btn primaer gross', onclick: speichern }, 'Speichern'),
+        h('button', { type: 'button', class: 'btn', onclick: geraetGewechselt }, 'Gerät gewechselt – Verlauf ab heute neu'),
+        h('p', { class: 'muted klein-text' }, 'Ältere Sätze dieser Übung zählen dann nicht mehr für Vorschlag, Bestwerte und Statistik (bleiben aber gespeichert).'));
+      async function geraetGewechselt() {
+        if (!(await bestaetigen('Verlauf neu beginnen', `Für „${u.name}“ zählen nur noch Sätze ab heute. Fortfahren?`, 'Ja, ab heute'))) return;
+        try {
+          gymE = await gym.speichereGymEinstellung(db, { statistik_ab: { [u.id]: calc.isoDatum() } });
+          hist = await gym.historieAlle(db, training.id);
+          toast('Verlauf ab heute neu'); close(); zeichne();
+        } catch (e) { toast('Nicht gespeichert: ' + fehlerText(e)); }
+      }
+    });
+  }
+
+  function saetzeTauschen(u) {
+    const andere = plan.map((p) => uebungVon(p.uebung_id)).filter((x) => x.id !== u.id);
+    sheet('Sätze mit anderer Übung tauschen', (body, close) => {
+      body.append(h('p', { class: 'muted' }, `Alle erfassten Sätze von „${u.name}“ und der gewählten Übung wechseln in diesem Training die Übung (bei Fehlzuordnung).`));
+      if (!andere.length) body.append(h('p', { class: 'muted' }, 'Keine andere Übung im Training.'));
+      for (const x of andere) {
+        body.append(h('button', { type: 'button', class: 'btn liste-btn', onclick: async () => {
+          if (!(await bestaetigen('Sätze tauschen', `Sätze von „${u.name}“ und „${x.name}“ vertauschen?`, 'Tauschen'))) return;
+          try {
+            await gym.tauscheSaetzeImTraining(db, training.id, u.id, x.id);
+            saetze = await db.all('saetze', (s) => s.training_id === training.id);
+            hist = await gym.historieAlle(db, training.id);
+            toast('Sätze getauscht'); close(); aktivKey = null; zeichne();
+          } catch (e) { toast('Tauschen fehlgeschlagen: ' + fehlerText(e)); }
+        } }, h('span', null, x.name), h('small', { class: 'muted' }, `${eigene(x.id).length} Sätze`)));
+      }
     });
   }
 
@@ -240,8 +271,8 @@ export async function zeigeSession(S, training) {
       }, String(n)))));
     return h('div', { class: 'satz aktiv-satz' },
       h('div', { class: 'satz-kopf' }, h('strong', null, row.typ === 'aufwaermen' ? `Aufwärmen ${row.nr}` : `Satz ${row.nr}`),
-        row.typ === 'aufwaermen' ? h('span', { class: 'muted' }, 'leicht') : null),
-      (cardio || ohne) ? null : stepper('Gewicht (kg)', dr.gewicht, aend('gewicht', schritt, 0)),
+        row.typ === 'aufwaermen' ? h('span', { class: 'muted' }, row.text || 'leicht') : null),
+      (cardio || ohne || row.ohneGewicht) ? null : stepper('Gewicht (kg)', dr.gewicht, aend('gewicht', schritt, 0)),
       stepper(cardio ? 'Minuten' : u.einheit === 's' ? 'Sekunden' : 'Wiederholungen', dr.wdh, aend('wdh', wSchritt, 0), { ganz: true }),
       (cardio || row.typ !== 'arbeit') ? null : rir,
       (u.einheit === 's' && !cardio && row.typ === 'arbeit') ? h('button', { type: 'button', class: 'btn haken-btn', onclick: () => startCountdown(row, d, dr) }, h('span', { html: icon('play', 36) }), ' Start') : null,
@@ -254,6 +285,7 @@ export async function zeigeSession(S, training) {
     const cardio = gym.istCardio(u), ohne = gym.ohneGewicht(u);
     const name = row.typ === 'aufwaermen' ? `Aufwärmen ${row.nr}` : `Satz ${row.nr}`;
     const wert = cardio ? `${row.wdh ?? '–'} min`
+      : row.ohneGewicht ? `${row.text} · ${row.wdh ?? '–'} Wdh.`
       : `${(ohne ? '' : row.gewicht != null ? zf1(row.gewicht) + ' kg × ' : 'Gewicht? × ')}${row.wdh ?? '–'}${u.einheit === 's' ? ' s' : ''}`;
     if (row.erledigt) {
       const rir = row.erledigt.rir != null ? ` · RIR ${row.erledigt.rir}` : '';
@@ -316,6 +348,7 @@ export async function zeigeSession(S, training) {
     const mehr = h('div', { class: 'btn-reihe' },
       h('button', { type: 'button', class: 'btn klein', onclick: () => { extra[u.id] = (extra[u.id] || 0) + 1; aktivKey = null; zeichne(); } }, h('span', { html: icon('plus', 18) }), ' Satz'),
       h('button', { type: 'button', class: 'btn klein', onclick: () => tauschen(u) }, h('span', { html: icon('sync', 18) }), ' Übung tauschen'),
+      h('button', { type: 'button', class: 'btn klein', onclick: () => saetzeTauschen(u) }, h('span', { html: icon('sync', 18) }), ' Sätze tauschen'),
       h('button', { type: 'button', class: 'btn klein', onclick: hinzufuegen }, h('span', { html: icon('plus', 18) }), ' Übung'));
 
     const unten = h('div', { class: 'sess-unten' },

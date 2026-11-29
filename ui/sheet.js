@@ -161,6 +161,13 @@ export function kurlogSheet() {
             norm.planGeprueft.begruendung ? h('p', { class: 'muted' }, norm.planGeprueft.begruendung) : null].filter(Boolean);
         } catch (e) { zeigeFehler(fb, 'Planänderung konnte nicht geprüft werden: ' + fehlerText(e)); norm = null; return; }
       }
+      if (norm.gym) {
+        try {
+          const k = await gym.ladeUebungen(db);
+          norm.gymGeprueft = gym.pruefeGym(norm.gym, k.liste);
+          warn.push(...norm.gymGeprueft.warnungen);
+        } catch (e) { zeigeFehler(fb, 'gym-Block konnte nicht geprüft werden: ' + fehlerText(e)); norm = null; return; }
+      }
       vorschau.replaceChildren(
         h('pre', { class: 'vorschau-text' }, vorschauText(norm)),
         ...planTeile,
@@ -174,6 +181,7 @@ export function kurlogSheet() {
       try {
         await uebernehmen(norm, db);
         if (norm.planGeprueft) await speicherePlan(norm.planGeprueft, db);
+        if (norm.gymGeprueft) await gym.wendeGymAn(db, norm.gymGeprueft);
         toast(norm.planGeprueft ? 'KURLOG und Plan übernommen' : 'KURLOG übernommen');
         close();
       } catch (e) {

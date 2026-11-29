@@ -39,7 +39,7 @@ export async function ladeUebungen(db) {
   const liste = mergeKatalog(k.uebungen, ov);
   // Planänderungen aus dem Claude-Projekt (KURLOG "plan") überschreiben einzelne Vorlagen
   const planVorlagen = profil?.einstellungen?.plan?.vorlagen || {};
-  return { liste, map: new Map(liste.map((u) => [u.id, u])), vorlagen: { ...(k.vorlagen || {}), ...planVorlagen } };
+  return { liste, map: new Map(liste.map((u) => [u.id, u])), vorlagen: { ...(k.vorlagen || {}), ...planVorlagen }, gym: profil?.einstellungen?.gym || {} };
 }
 
 /** Zeile für db.put('uebungen', …): Katalogwerte + bestehender Override + Änderungen, nur Tabellenspalten */
@@ -50,6 +50,7 @@ export function ueberschreibung(basis, bestehend, felder) {
   return out;
 }
 
+const zf = (n) => (n == null || !isFinite(n) ? '' : String(Math.round(n * 100) / 100).replace('.', ','));
 export const istCardio = (u) => u?.typ === 'cardio';
 export const ohneGewicht = (u) => !istCardio(u) && u?.schrittweite_kg === 0;
 export const einheitLabel = (u) => (istCardio(u) ? 'min' : u?.einheit === 's' ? 's' : 'Wdh');
@@ -71,13 +72,20 @@ const sortSaetze = (a, b) => String(a.erledigt_at || '').localeCompare(String(b.
 /**
  * Sätze + Trainings -> Map uebung_id -> [{training_id, datum, zeit, saetze}] NEUESTE ZUERST.
  * Gelöschte Sätze und das Training `ausserId` werden ausgelassen.
+ * statistikAb: { uebung_id: 'JJJJ-MM-TT' } (Gerätewechsel) – ältere Sätze dieser Übung zählen nicht mehr.
  */
-export function baueHistorie(saetze = [], trainings = [], ausserId = null) {
+export function baueHistorie(saetze = [], trainings = [], ausserId = null, statistikAb = {}) {
   const tm = new Map(trainings.map((t) => [t.id, t]));
   const gr = new Map();
   for (const s of saetze) {
     if (!s || s.geloescht || s.training_id === ausserId) continue;
     const tr = tm.get(s.training_id);
+    const ab = statistikAb?.[s.uebung_id];
+    if (ab) {
+      const t = Date.parse(s.erledigt_at);
+      const dat = tr?.datum || (isNaN(t) ? null : calc.isoDatum(new Date(t)));
+      if (dat && dat < ab) continue;
+    }
     let m = gr.get(s.uebung_id);
     if (!m) gr.set(s.uebung_id, (m = new Map()));
     let g = m.get(s.training_id);
@@ -98,14 +106,14 @@ export function baueHistorie(saetze = [], trainings = [], ausserId = null) {
 }
 
 export async function historieAlle(db, ausserId = null) {
-  const [saetze, trainings] = await Promise.all([db.all('saetze'), db.all('trainings')]);
-  return baueHistorie(saetze, trainings, ausserId);
+  const [saetze, trainings, profil] = await Promise.all([db.all('saetze'), db.all('trainings'), db.get('profil', 'me')]);
+  return baueHistorie(saetze, trainings, ausserId, profil?.einstellungen?.gym?.statistik_ab || {});
 }
 
 export async function historie(db, uebungId, ausserId = null) {
   const saetze = await db.all('saetze', (s) => s.uebung_id === uebungId);
-  const trainings = await db.all('trainings');
-  return baueHistorie(saetze, trainings, ausserId).get(uebungId) || [];
+  const [trainings, profil] = await Promise.all([db.all('trainings'), db.get('profil', 'me')]);
+  return baueHistorie(saetze, trainings, ausserId, profil?.einstellungen?.gym?.statistik_ab || {}).get(uebungId) || [];
 }
 
 // ---------------------------------------------------------------- Plan / Aufwärmen
@@ -134,8 +142,33 @@ export function planAus(training, vorlagen = {}, saetze = []) {
   return plan;
 }
 
-/** Vorschlag inkl. Sonderfälle (Cardio, Körpergewicht, Vorlagen-Satzzahl beim ersten Mal) */
-export function vorschlagFuer(uebung, einheiten, readiness = null, vorlagenSaetze = null) {
+const istAssistiert = (u) => /assist/i.test(`${u?.id || ''} ${u?.name || ''}`);
+
+/**
+ * Übungsspezifisches Aufwärmen ohne Gewichtsfeld (Körpergewicht/Klimmzug/assistiert) -> [{text, saetze, wdh}] oder null
+ * (null = normales prozentuales Aufwärmen). Überschreibbar per einstellungen.gym.aufwaermen[uebung_id].
+ * Assistierte Geräte: Gewicht = Unterstützung, prozentuale Sätze darunter wären SCHWERER – nie anwenden.
+ */
+export function aufwaermSpec(uebung, gymEinst = {}) {
+  const ov = gymEinst?.aufwaermen?.[uebung?.id];
+  if (Array.isArray(ov) && ov.length) {
+    return ov.map((x) => ({ text: String(x.text || 'Aufwärmen'), saetze: Math.max(1, Math.round(calc.zahl(x.saetze) || 1)), wdh: Math.round(calc.zahl(x.wdh) || 0) || null }));
+  }
+  const name = `${uebung?.name || ''} ${uebung?.id || ''}`;
+  const assist = istAssistiert(uebung);
+  if (/klimmzug|pull-?up|chin/i.test(name)) {
+    return [{ text: 'Schulterblatt-Züge am Hang', saetze: 2, wdh: 8 },
+      { text: assist ? 'Lockere Klimmzüge mit deutlich mehr Unterstützung' : 'Lockere Klimmzüge (mind. 6 Wdh. in Reserve)', saetze: 1, wdh: 3 }];
+  }
+  if (/handstand|hspu/i.test(name)) {
+    return [{ text: 'Pike-Liegestütze', saetze: 1, wdh: 5 }, { text: 'Handstand-Liegestütze, halbe Tiefe', saetze: 1, wdh: 3 }];
+  }
+  if (assist) return [{ text: 'Lockere Wiederholungen mit deutlich mehr Unterstützung', saetze: 1, wdh: 3 }];
+  return null;
+}
+
+/** Vorschlag inkl. Sonderfälle (Cardio, Körpergewicht, Vorlagen-Satzzahl beim ersten Mal); opts.startgewicht = {kg, gesetzt_at} */
+export function vorschlagFuer(uebung, einheiten, readiness = null, vorlagenSaetze = null, opts = {}) {
   if (istCardio(uebung)) {
     const letzte = einheiten.map((e) => e.filter((s) => s.typ === 'arbeit').reduce((a, s) => a + (s.wdh || 0), 0)).find((m) => m > 0);
     return { gewicht: null, saetze: 1, wdhMin: 0, wdhMax: 0, wdhZiel: [letzte || 20], grund: letzte ? `Letztes Mal ${letzte} min.` : 'Erstes Mal: Dauer wählen.', hinweis: null };
@@ -149,6 +182,16 @@ export function vorschlagFuer(uebung, einheiten, readiness = null, vorlagenSaetz
     while (z.length < n) z.push(z.length ? z[z.length - 1] : v.wdhMin);
     v.saetze = n;
     v.wdhZiel = z;
+  }
+  const sg = opts?.startgewicht;
+  if (sg && calc.zahl(sg.kg) != null && !ohneGewicht(uebung)) {
+    const ab = Date.parse(sg.gesetzt_at);
+    const schonDanach = einheiten.some((e) => e.some((s) => !s.geloescht && s.typ === 'arbeit' && (isNaN(ab) || Date.parse(s.erledigt_at) > ab)));
+    if (!schonDanach) {
+      v.gewicht = calc.zahl(sg.kg);
+      v.grund = `Startgewicht vom Coach: ${zf(v.gewicht)} kg`;
+      v.hinweis = null;
+    }
   }
   if (ohneGewicht(uebung)) {
     v.gewicht = 0;
@@ -165,7 +208,7 @@ export function vorschlagFuer(uebung, einheiten, readiness = null, vorlagenSaetz
  * erledigt: Sätze dieser Übung in diesem Training. extra: zusätzliche Arbeitssätze ("+ Satz").
  * -> [{typ, nr, gewicht, wdh, erledigt: Satz|null}]
  */
-export function zeilen({ uebung, vorschlag: v, modus = 'grund-erst', erledigt = [], extra = 0 }) {
+export function zeilen({ uebung, vorschlag: v, modus = 'grund-erst', erledigt = [], extra = 0, aufwaermen = null }) {
   const fertig = erledigt.filter((s) => !s.geloescht);
   const doneWarm = fertig.filter((s) => s.typ === 'aufwaermen');
   const doneArb = fertig.filter((s) => s.typ !== 'aufwaermen');
@@ -175,7 +218,19 @@ export function zeilen({ uebung, vorschlag: v, modus = 'grund-erst', erledigt = 
     ? calc.aufwaermsaetze(v.gewicht, uebung.schrittweite_kg || 2.5, modus)
     : mitGewicht ? [{ typ: 'aufwaermen', gewicht: null, wdh: 10, prozent: null }] : [];
   const out = [];
-  const nWarm = Math.max(warm.length, ...doneWarm.map((s) => s.satz_nr || 0), 0);
+  aufwaermen = aufwaermen || (istAssistiert(uebung) ? aufwaermSpec(uebung) : null);
+  if (aufwaermen) {
+    // Spezifisches Aufwärmen: Text + Wdh., kein Gewichtsfeld, zählt nie in Statistik/Vorschlag (typ 'aufwaermen')
+    const flach = [];
+    for (const a of aufwaermen) for (let k = 1; k <= a.saetze; k++) flach.push({ text: a.saetze > 1 ? `${a.text} (${k}/${a.saetze})` : a.text, wdh: a.wdh });
+    const nW = Math.max(flach.length, ...doneWarm.map((s) => s.satz_nr || 0), 0);
+    for (let i = 1; i <= nW; i++) {
+      const d = doneWarm.find((s) => s.satz_nr === i);
+      const f = flach[i - 1];
+      out.push({ typ: 'aufwaermen', nr: i, text: f?.text || 'Aufwärmen', ohneGewicht: true, gewicht: null, wdh: d ? d.wdh : f?.wdh ?? null, erledigt: d || null });
+    }
+  }
+  const nWarm = aufwaermen ? 0 : Math.max(warm.length, ...doneWarm.map((s) => s.satz_nr || 0), 0);
   for (let i = 1; i <= nWarm; i++) {
     const d = doneWarm.find((s) => s.satz_nr === i);
     const w = warm[i - 1];
@@ -279,7 +334,6 @@ export function zusammenfassung(training, saetzeHeute, hist, katalogMap, plan = 
   return { minuten, anzahlSaetze: arb.length, volumen, bestwerte, uebungen };
 }
 
-const zf = (n) => (n == null || !isFinite(n) ? '' : String(Math.round(n * 100) / 100).replace('.', ','));
 const datumDe = (iso) => String(iso || '').split('-').reverse().join('.');
 
 /** Kompakter Text für Claude: "Beinpresse: 140×12, 12, 11" */
@@ -330,4 +384,124 @@ export function zeitPhase(start, dauer, jetzt, vorlauf = 3) {
   const lauf = el - vorlauf;
   if (lauf >= dauer) return { phase: 'fertig', rest: 0, gehalten: dauer };
   return { phase: 'lauf', rest: Math.ceil(dauer - lauf), gehalten: Math.floor(lauf) };
+}
+
+// ---------------------------------------------------------------- KURLOG "gym": Prüfen / Anwenden
+const DATUM_RE = /^\d{4}-\d{2}-\d{2}$/;
+const kurzDatum = (iso) => datumDe(iso).slice(0, 5) + '.';
+
+/** Übung per id oder Name (case-insensitive) im gemergten Katalog finden */
+export function findeUebung(liste, ref) {
+  const r = String(ref ?? '').trim().toLowerCase();
+  if (!r) return null;
+  return liste.find((u) => u.id.toLowerCase() === r) || liste.find((u) => String(u.name || '').toLowerCase() === r) || null;
+}
+
+/**
+ * Prüft den KURLOG-Schlüssel "gym" gegen den Katalog. -> { aufwaermen, tauschen, statistik_ab, startgewicht, notiz, zeilen, warnungen }
+ * Unbekannte Übungen/Werte werden mit Warnung übersprungen, nie abgebrochen.
+ */
+export function pruefeGym(g, liste = [], jetzt = new Date()) {
+  const out = { aufwaermen: {}, tauschen: [], statistik_ab: {}, startgewicht: {}, notiz: {}, zeilen: [], warnungen: [] };
+  if (!g || typeof g !== 'object') return out;
+  const arr = (v) => (v == null ? [] : Array.isArray(v) ? v : [v]);
+  const eintraege = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.entries(v) : []);
+  const wer = (ref, wo) => {
+    const u = findeUebung(liste, ref);
+    if (!u) out.warnungen.push(`gym.${wo}: Übung „${ref}“ nicht im Katalog – übersprungen.`);
+    return u;
+  };
+  for (const [ref, v] of eintraege(g.aufwaermen)) {
+    const u = wer(ref, 'aufwaermen'); if (!u) continue;
+    const liste2 = arr(v).filter((x) => x && typeof x === 'object' && x.text).map((x) => ({
+      text: String(x.text), saetze: Math.max(1, Math.round(calc.zahl(x.saetze) || 1)), wdh: Math.round(calc.zahl(x.wdh) || 0) || null }));
+    if (arr(v).length && !liste2.length) { out.warnungen.push(`gym.aufwaermen ${u.name}: keine gültigen Einträge (text, saetze, wdh) – übersprungen.`); continue; }
+    out.aufwaermen[u.id] = liste2; // leere Liste = Überschreibung entfernen
+    out.zeilen.push(liste2.length ? `Aufwärmen für ${u.name} angepasst` : `Aufwärmen für ${u.name}: Standard wiederhergestellt`);
+  }
+  arr(g.tauschen).forEach((t, i) => {
+    if (!t || typeof t !== 'object') { out.warnungen.push(`gym.tauschen ${i + 1}: kein gültiger Eintrag – übersprungen.`); return; }
+    const datum = String(t.datum ?? '');
+    if (!DATUM_RE.test(datum)) { out.warnungen.push(`gym.tauschen ${i + 1}: Datum „${datum}“ nicht im Format JJJJ-MM-TT – übersprungen.`); return; }
+    const a = wer(t.a, 'tauschen'), b = wer(t.b, 'tauschen');
+    if (!a || !b) return;
+    if (a.id === b.id) { out.warnungen.push(`gym.tauschen ${i + 1}: gleiche Übung zweimal – übersprungen.`); return; }
+    out.tauschen.push({ datum, a: a.id, b: b.id });
+    out.zeilen.push(`${kurzDatum(datum)}: Sätze ${a.name} ↔ ${b.name} getauscht`);
+  });
+  for (const [ref, v] of eintraege(g.statistik_ab)) {
+    const u = wer(ref, 'statistik_ab'); if (!u) continue;
+    if (v == null || v === '') { out.statistik_ab[u.id] = null; out.zeilen.push(`${u.name}: Statistik-Stichtag entfernt`); continue; }
+    if (!DATUM_RE.test(String(v))) { out.warnungen.push(`gym.statistik_ab ${u.name}: Datum „${v}“ ungültig – übersprungen.`); continue; }
+    out.statistik_ab[u.id] = String(v);
+    out.zeilen.push(`${u.name}: Statistik ab ${kurzDatum(String(v))}`);
+  }
+  for (const [ref, v] of eintraege(g.startgewicht)) {
+    const u = wer(ref, 'startgewicht'); if (!u) continue;
+    const kg = calc.zahl(v && typeof v === 'object' ? v.kg : v);
+    if (kg == null || kg < 0) { out.warnungen.push(`gym.startgewicht ${u.name}: ungültiges Gewicht – übersprungen.`); continue; }
+    const at = v && typeof v === 'object' && !isNaN(Date.parse(v.gesetzt_at)) ? new Date(v.gesetzt_at).toISOString() : jetzt.toISOString();
+    out.startgewicht[u.id] = { kg, gesetzt_at: at };
+    out.zeilen.push(`Startgewicht ${u.name} ${zf(kg)} kg`);
+  }
+  for (const [ref, v] of eintraege(g.notiz)) {
+    const u = wer(ref, 'notiz'); if (!u) continue;
+    out.notiz[u.id] = String(v ?? '').trim() || null;
+    out.zeilen.push(`Notiz ${u.name}: ${out.notiz[u.id] ? `„${out.notiz[u.id]}“` : 'entfernt'}`);
+  }
+  return out;
+}
+
+/** Tauscht die Sätze zweier Übungen in einem Training (uebung_id + Reihenfolge). -> Anzahl geänderter Sätze */
+export async function tauscheSaetzeImTraining(db, trainingId, a, b) {
+  const alle = await db.all('saetze', (s) => s.training_id === trainingId && !s.geloescht);
+  const sa = alle.filter((s) => s.uebung_id === a), sb = alle.filter((s) => s.uebung_id === b);
+  if (!sa.length && !sb.length) return 0;
+  const ra = sa.find((s) => s.reihenfolge != null)?.reihenfolge, rb = sb.find((s) => s.reihenfolge != null)?.reihenfolge;
+  for (const s of sa) await db.patch('saetze', s.id, rb != null ? { uebung_id: b, reihenfolge: rb } : { uebung_id: b });
+  for (const s of sb) await db.patch('saetze', s.id, ra != null ? { uebung_id: a, reihenfolge: ra } : { uebung_id: a });
+  return sa.length + sb.length;
+}
+
+/** Tausch in allen Kraft-Trainings eines Datums -> Anzahl geänderter Sätze */
+export async function tauscheSaetze(db, datum, a, b) {
+  const trs = await db.all('trainings', (t) => t.datum === datum && t.art === 'kraft');
+  let n = 0;
+  for (const t of trs) n += await tauscheSaetzeImTraining(db, t.id, a, b);
+  return n;
+}
+
+/** Schreibt Teile von einstellungen.gym (merge pro Übung). teile: { statistik_ab?, startgewicht?, aufwaermen? } mit null/[] = entfernen */
+export async function speichereGymEinstellung(db, teile) {
+  const p = (await db.get('profil', 'me')) || {};
+  const alt = p.einstellungen?.gym || {};
+  const neu = { ...alt };
+  for (const [feld, werte] of Object.entries(teile)) {
+    const m = { ...(alt[feld] || {}) };
+    for (const [id, v] of Object.entries(werte || {})) {
+      if (v == null || (Array.isArray(v) && !v.length)) delete m[id]; else m[id] = v;
+    }
+    neu[feld] = m;
+  }
+  await db.patch('profil', 'me', { einstellungen: { ...(p.einstellungen || {}), gym: neu } });
+  return neu;
+}
+
+/** Führt ein geprüftes gym-Objekt aus (pruefeGym). opts.basis: Map id -> Katalogzeile (sonst aus dem Katalog geladen) */
+export async function wendeGymAn(db, geprueft, opts = {}) {
+  if (!geprueft) return 0;
+  let n = 0;
+  const teile = {};
+  for (const f of ['aufwaermen', 'statistik_ab', 'startgewicht']) if (Object.keys(geprueft[f] || {}).length) teile[f] = geprueft[f];
+  if (Object.keys(teile).length) { await speichereGymEinstellung(db, teile); n += Object.values(teile).reduce((a, o) => a + Object.keys(o).length, 0); }
+  for (const t of geprueft.tauschen || []) { await tauscheSaetze(db, t.datum, t.a, t.b); n++; }
+  if (Object.keys(geprueft.notiz || {}).length) {
+    const basis = opts.basis || new Map(((await ladeKatalog()).uebungen || []).map((u) => [u.id, u]));
+    for (const [id, text] of Object.entries(geprueft.notiz)) {
+      const best = await db.get('uebungen', id);
+      await db.put('uebungen', ueberschreibung(basis.get(id) || { id }, best, { notiz: text }));
+      n++;
+    }
+  }
+  return n;
 }

@@ -96,6 +96,15 @@ export default function (t) {
   t.gleich(vorschauText({ mahlzeiten: [{}], messungen: [], trainings: [], termine: [], tageswerte: [] }), '1 Mahlzeit wird übernommen', 'Vorschautext einzelner Eintrag');
   t.gleich(vorschauText({ mahlzeiten: [], termine: [{}, {}] }), '2 Termine werden übernommen', 'Vorschautext lässt leere Kategorien weg');
 
+  {
+    const r = parseKurlog('{"gym": {"startgewicht": {"bizeps-kabel": 15}, "foo": 1}}');
+    t.wahr(r.ok, 'gym: ohne Kopfzeile erkannt');
+    const ng = normalisiere(r.daten);
+    t.gleich(ng.gym.startgewicht['bizeps-kabel'], 15, 'gym: normalisiert');
+    t.wahr(ng.warnungen.some((w) => w.includes('foo')), 'gym: unbekannter Schlüssel gewarnt');
+    t.gleich(vorschauText(ng), 'Gym-Einstellungen wird übernommen', 'gym: Vorschau ohne Prüfung');
+    t.wahr(vorschauText({ gym: {}, gymGeprueft: { zeilen: ['Startgewicht Bizeps Kabel 15 kg'] } }).includes('Startgewicht Bizeps Kabel 15 kg'), 'gym: Vorschau mit Zeilen');
+  }
   const log = [];
   const speicher = {};
   const fakeDb = {

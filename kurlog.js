@@ -69,7 +69,7 @@ export function parseKurlog(text) {
   let m;
   while ((m = re.exec(t)) !== null) treffer.push(m.index + m[0].length);
   // Ohne Kopfzeile: reines JSON mit bekannten Listen akzeptieren (Claude lässt „KURLOG v1“ manchmal weg)
-  if (!treffer.length && /"(mahlzeiten|messungen|trainings|termine|schritte|tag|plan|loeschen)"\s*:/.test(t2)) {
+  if (!treffer.length && /"(mahlzeiten|messungen|trainings|termine|schritte|tag|plan|loeschen|gym)"\s*:/.test(t2)) {
     const i = t2.indexOf('{');
     if (i >= 0) treffer.push(i);
   }
@@ -276,6 +276,11 @@ export function normalisiere(daten) {
   });
   out.tageswerte = [...tw.values()];
   if (istObj(d.plan)) out.plan = d.plan; // wird in der Oberfläche gegen den Katalog geprüft (plan.js)
+  if (istObj(d.gym)) {
+    const bekannt = ['aufwaermen', 'tauschen', 'statistik_ab', 'startgewicht', 'notiz'];
+    for (const k of Object.keys(d.gym)) if (!bekannt.includes(k)) warn(`gym: unbekannter Schlüssel „${k}“ ignoriert`);
+    out.gym = d.gym; // wird in der Oberfläche gegen den Katalog geprüft (gym.pruefeGym)
+  }
   // loeschen: { termine: ['id', ...], mahlzeiten: [...], trainings: [...], messungen: [...] } -> weich löschen
   if (istObj(d.loeschen)) {
     const del = {};
@@ -301,11 +306,14 @@ export function vorschauText(norm) {
     if (n > 0) { teile.push(`${n} ${n === 1 ? s : p}`); summe += n; }
   }
   if (norm?.plan) { teile.push('Planänderung'); summe += 1; }
+  const gymZeilen = norm?.gymGeprueft?.zeilen;
+  if (norm?.gym && !gymZeilen) { teile.push('Gym-Einstellungen'); summe += 1; }
+  const mitGym = (t) => (gymZeilen?.length ? [t, ...gymZeilen].join('\n') : t);
   const nDel = Object.values(norm?.loeschen || {}).reduce((a, l) => a + l.length, 0);
-  if (!teile.length && nDel) return `${nDel} ${nDel === 1 ? 'Eintrag wird' : 'Einträge werden'} gelöscht`;
-  if (nDel) return `${teile.join(', ')} ${summe === 1 ? 'wird' : 'werden'} übernommen, ${nDel} gelöscht`;
-  if (!teile.length) return 'Nichts zu übernehmen';
-  return `${teile.join(', ')} ${summe === 1 ? 'wird' : 'werden'} übernommen`;
+  if (!teile.length && nDel) return mitGym(`${nDel} ${nDel === 1 ? 'Eintrag wird' : 'Einträge werden'} gelöscht`);
+  if (nDel) return mitGym(`${teile.join(', ')} ${summe === 1 ? 'wird' : 'werden'} übernommen, ${nDel} gelöscht`);
+  if (!teile.length) return gymZeilen?.length ? gymZeilen.join('\n') : 'Nichts zu übernehmen';
+  return mitGym(`${teile.join(', ')} ${summe === 1 ? 'wird' : 'werden'} übernommen`);
 }
 
 export async function uebernehmen(norm, db) {
