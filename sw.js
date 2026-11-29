@@ -1,15 +1,15 @@
 // Kur-Coach Service Worker: Precache, stale-while-revalidate, nie Supabase cachen
-const CACHE_VERSION = 'v28';
+const CACHE_VERSION = 'v29';
 const CACHE = `kur-coach-${CACHE_VERSION}`;
 
 // Liste pflegen, wenn Dateien dazukommen (z. B. gym.js in M2). Fehlende Dateien blockieren die Installation nicht.
 const PRECACHE = [
   './', './index.html', './app.js', './styles.css', './manifest.webmanifest',
-  './config.js', './calc.js', './db.js', './kurlog.js', './plan.js', './gym.js',
+  './config.js', './calc.js', './db.js', './kurlog.js', './plan.js', './gym.js', './statistik.js',
   './vendor/supabase.js',
   './data/checklisten.json', './data/evidenz.json', './data/uebungen.json', './data/freizeit.json', './data/kurzbefehl.json', './data/dehnen.json',
   './ui/icons.js', './ui/util.js', './ui/daten.js', './ui/sheet.js', './ui/profilform.js',
-  './ui/login.js', './ui/onboarding.js', './ui/heute.js', './ui/checkliste.js', './ui/studio.js', './ui/studio-sess.js', './ui/studio-timer.js', './ui/studio-ende.js', './ui/einstellungen.js', './ui/backend.js', './ui/freizeit.js',
+  './ui/login.js', './ui/onboarding.js', './ui/heute.js', './ui/checkliste.js', './ui/studio.js', './ui/studio-sess.js', './ui/studio-timer.js', './ui/studio-ende.js', './ui/einstellungen.js', './ui/backend.js', './ui/freizeit.js', './ui/verlauf.js', './ui/charts.js',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png',
 ];
 

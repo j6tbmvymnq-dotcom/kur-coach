@@ -29,6 +29,9 @@ const P = {
   play: '<path d="M8 5l11 7-11 7z"/>',
   sync: '<path d="M20 11a8 8 0 00-14-4L4 9"/><path d="M4 4v5h5"/><path d="M4 13a8 8 0 0014 4l2-2"/><path d="M20 20v-5h-5"/>',
   compass: '<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>',
+  chart: '<path d="M5 20v-7M12 20V5M19 20V10"/><path d="M3 20h18"/>',
+  star: '<path d="M12 3.5l2.5 5.3 5.8.7-4.3 4 1.1 5.7L12 16.3 6.9 19.2 8 13.5 3.7 9.5l5.8-.7z"/>',
+  trophy: '<path d="M8 4h8v5a4 4 0 01-8 0z"/><path d="M8 6H4v1a3 3 0 003 3M16 6h4v1a3 3 0 01-3 3"/><path d="M12 13v4M8.5 20h7M10 17h4"/>',
   walk: '<circle cx="13" cy="4.5" r="1.8"/><path d="M12 8l-2.5 4.5 3 3V21M12 8l3 3 3 .5M9.5 12.5L7 17"/>',
 };
 
