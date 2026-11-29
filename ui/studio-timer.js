@@ -120,3 +120,11 @@ export function wakeLockAus() {
 document.addEventListener('visibilitychange', () => { if (!document.hidden && wlAktiv) anfordern(); });
 window.addEventListener('hashchange', () => { if (!imStudio()) wakeLockAus(); });
 
+
+// ---------------------------------------------------------------- Trainingsmodus (Hauptnavigation ausblenden)
+/** Setzt/entfernt body.im-training (blendet per CSS die Nav aus). Fällt bei jedem Routenwechsel weg. */
+export function trainingsModus(an) {
+  try { document.body.classList.toggle('im-training', !!an); } catch { /* egal */ }
+}
+window.addEventListener('hashchange', () => { if (!imStudio()) trainingsModus(false); });
+window.addEventListener('pagehide', () => trainingsModus(false));

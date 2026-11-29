@@ -301,4 +301,57 @@ export default function (t) {
     [{ uebung_id: 'x', gewicht: 50, wdh: 10, typ: 'arbeit' }],
     [],
   ), [{ uebung_id: 'x', e1rm: 66.7, vorher: null }], 'erste Einheit einer Übung = Bestwert, vorher null');
+
+  // ------------------------------------------------------------ Umfang, Wiegen-Vorbelegung, Schnell-Mahlzeit, Check-in
+  t.gruppe('Umfang-Zeilen, Bedingung, Mahlzeit, Check-in');
+  {
+    const alle = [
+      { id: '2026-11-25-0645', datum: '2026-11-25', zeit: '06:45', bedingung: 'nuechtern', gewicht: 88.4 },
+      { id: '2026-11-26-umfang', datum: '2026-11-26', zeit: '07:00', bedingung: 'umfang', gewicht: null, extra: { umfaenge: { schulter: 120, brust: 104, taille: 84, arm: 38 } } },
+      { id: '2026-11-26-0700', datum: '2026-11-26', zeit: '07:05', bedingung: 'nuechtern', gewicht: 88.0 },
+      { id: '2026-11-27-umfang', datum: '2026-11-27', bedingung: 'umfang', extra: { umfaenge: { schulter: 121, taille: 83 } } },
+    ];
+    t.gleich(C.messungenAufsteigend(alle).map((m) => m.id), ['2026-11-25-0645', '2026-11-26-0700'], 'Umfang-Zeilen (ohne gewicht) werden bei Gewicht ignoriert');
+    t.gleich(C.letzteMessung(alle).id, '2026-11-26-0700', 'letzteMessung nimmt keine Umfang-Zeile, auch wenn sie neuer ist');
+    t.gleich(C.messungenProTag(alle).length, 2, 'messungenProTag: Tag ohne Gewicht zählt nicht');
+    const u = C.letzteUmfaenge(alle);
+    t.gleich([u.datum, u.schulter, u.taille, u.brust, u.verhaeltnis], ['2026-11-27', 121, 83, null, 1.46], 'letzteUmfaenge: neueste Zeile, Schulter/Taille-Verhältnis');
+    t.gleich(C.letzteUmfaenge([{ datum: '2026-11-25', gewicht: 88 }]), null, 'letzteUmfaenge ohne Umfang = null');
+    // Grundumsatz/Ziele mit Umfang-Zeile als jüngster Zeile unverändert
+    const p = { geschlecht: 'm', groesse_cm: 182, geburtsjahr: 1992 };
+    t.gleich(C.grundumsatz(p, C.letzteMessung(alle), '2026-11-27').wert, C.grundumsatz(p, alle[2], '2026-11-27').wert, 'BMR ignoriert Umfang-Zeile');
+
+    const z = C.umfangZeile('2026-11-29', { schulter: '120,5', taille: 84, brust: '', arm: null }, '07:10');
+    t.gleich([z.id, z.bedingung, z.gewicht, z.extra.umfaenge], ['2026-11-29-umfang', 'umfang', null, { schulter: 120.5, brust: null, taille: 84, arm: null }], 'umfangZeile: Format laut ausbau-regeln');
+    const z2 = C.umfangZeile('2026-11-29', { arm: 39 }, '18:00', z);
+    t.gleich(z2.extra.umfaenge, { schulter: 120.5, brust: null, taille: 84, arm: 39 }, 'umfangZeile: bisherige Werte desselben Tages bleiben');
+    t.gleich(C.umfangZeile('2026-11-29', {}), null, 'umfangZeile ohne Werte = null');
+
+    t.gleich(C.bedingungNachUhrzeit(dt(2026, 11, 29, 6, 45)), 'nuechtern', 'Bedingung 06:45 = nüchtern');
+    t.gleich(C.bedingungNachUhrzeit(dt(2026, 11, 29, 9, 59)), 'nuechtern', 'Bedingung 09:59 = nüchtern');
+    t.gleich(C.bedingungNachUhrzeit(dt(2026, 11, 29, 10, 0)), 'sonstiges', 'Bedingung 10:00 = sonstiges');
+    t.gleich(C.bedingungNachUhrzeit(dt(2026, 11, 29, 16, 0)), 'sonstiges', 'Bedingung 16:00 = sonstiges');
+
+    t.gleich(C.snackId('2026-11-29', []), '2026-11-29-manuell1', 'snackId: erste id');
+    t.gleich(C.snackId('2026-11-29', ['2026-11-29-manuell1', '2026-11-29-manuell2', '2026-11-29-snack1']), '2026-11-29-manuell3', 'snackId: nächste freie id');
+    const mz = [
+      { id: 'a', datum: '2026-11-27', zeit: '08:00', beschreibung: 'Skyr', kcal: 150, protein: 25 },
+      { id: 'b', datum: '2026-11-28', zeit: '08:00', beschreibung: 'skyr ', kcal: 150, protein: 25 },
+      { id: 'c', datum: '2026-11-28', zeit: '12:00', beschreibung: 'Linsensuppe', kcal: 420, protein: 22, kh: 60, fett: 8 },
+      { id: 'd', datum: '2026-11-29', zeit: '07:00', beschreibung: '', kcal: 100 },
+      { id: 'e', datum: '2026-11-29', zeit: '09:00', beschreibung: 'Apfel', kcal: 80, geloescht: true },
+      { id: 'f', datum: '2026-11-29', zeit: '10:00', beschreibung: 'Skyr', kcal: 200, protein: 25 },
+    ];
+    const v = C.mahlzeitVorschlaege(mz, 8);
+    t.gleich(v.map((x) => x.beschreibung), ['Skyr', 'Linsensuppe', 'skyr'], 'Vorschläge: neueste zuerst, Duplikate/leer/gelöscht raus');
+    t.gleich(v[0].kcal, 200, 'Vorschläge: neuester Wert zuerst');
+    t.gleich(C.mahlzeitVorschlaege(Array.from({ length: 12 }, (_, i) => ({ datum: '2026-11-2' + (i % 10), zeit: '1' + (i % 10) + ':00', beschreibung: 'M' + i, kcal: 100 + i })), 8).length, 8, 'Vorschläge: höchstens 8');
+    const row = C.mahlzeitZeile({ datum: '2026-11-29', zeit: '15:30', name: ' Quark ', kcal: '210', protein: '30,5' }, ['2026-11-29-snack1']);
+    t.gleich([row.id, row.typ, row.beschreibung, row.kcal, row.protein, row.konfidenz, row.extra.quelle, 'kh' in row], ['2026-11-29-manuell1', 'snack', 'Quark', 210, 30.5, 'niedrig', 'manuell', false], 'mahlzeitZeile: Felder laut Schema');
+    t.gleich(C.mahlzeitZeile({ datum: '2026-11-29', name: '', kcal: 100 }), null, 'mahlzeitZeile ohne Namen = null');
+
+    const f = C.checkinFelder({ stimmung: 4, energie: 3, hunger: 7, muskelkater: 'leicht', gut: ' Sonne ' }, { x: 1 });
+    t.gleich(f, { stimmung_1_5: 4, notiz: 'Sonne', extra: { x: 1, energie_abend: 3, muskelkater: 'leicht' } }, 'checkinFelder: gültig, extra gemergt, Hunger 7 verworfen');
+    t.gleich(C.checkinFelder({ muskelkater: 'quatsch' }), {}, 'checkinFelder: nichts Gültiges = leer');
+  }
 }

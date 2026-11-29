@@ -2,6 +2,7 @@
 import * as db from '../db.js';
 import * as calc from '../calc.js';
 import { kurkontext } from '../kurlog.js';
+import * as gym from '../gym.js';
 
 export const ZIEL_TRAINING_MIN = 45;
 
@@ -37,29 +38,10 @@ export function ersetzePlatzhalter(text, messung) {
     .replace(/\{[a-z_]+\}/gi, '');
 }
 
-/** Messungen mit Gewicht, neueste zuletzt */
-export function messungenAufsteigend(alle) {
-  return alle.filter((m) => m.gewicht != null)
-    .sort((a, b) => `${a.datum} ${a.zeit || ''}`.localeCompare(`${b.datum} ${b.zeit || ''}`));
-}
-
-/**
- * Eine Messung pro Tag (aufsteigend): nüchterne bevorzugt, sonst die früheste des Tages.
- * So verdrängt eine alte nüchterne Messung keine neueren Waagenwerte ohne Bedingung (z. B. aus Apple Health).
- */
-export function messungenProTag(alle) {
-  const proTag = new Map();
-  for (const m of messungenAufsteigend(alle)) {
-    const alt = proTag.get(m.datum);
-    if (!alt || (alt.bedingung !== 'nuechtern' && m.bedingung === 'nuechtern')) proTag.set(m.datum, m);
-  }
-  return [...proTag.values()];
-}
-
-/** Letzte Messung mit Gewicht (jüngster Tag, dort nüchterne bevorzugt) */
-export function letzteMessung(alle) {
-  return messungenProTag(alle).at(-1) || null;
-}
+// Reine Logik liegt in calc.js (testbar); hier nur re-exportiert. Zeilen ohne gewicht (Umfang) werden ignoriert.
+export const messungenAufsteigend = calc.messungenAufsteigend;
+export const messungenProTag = calc.messungenProTag;
+export const letzteMessung = calc.letzteMessung;
 
 export function slotStarts(einst) {
   const out = { ...calc.SLOT_START };
@@ -137,6 +119,9 @@ export async function baueKurkontext() {
     db.byDatum('mahlzeiten', gestern), db.get('tageswerte', gestern), db.byDatum('trainings', gestern),
     db.byDatum('termine', calc.addTage(d.datum, 1)),
   ]);
+  // Letzter Abend-Check-in (heute, sonst gestern)
+  const ci = [d.tag, twG].find((t) => t && (t.stimmung_1_5 != null || t.hunger_1_5 != null || t.extra?.muskelkater));
+  const umf = calc.letzteUmfaenge(d.messungen);
   const sg = calc.summeMahlzeiten(mzG);
   const ab7 = calc.addTage(d.datum, -7);
   const reihe = messungenProTag(d.messungen).filter((m) => m.datum >= ab7);
@@ -166,7 +151,30 @@ export async function baueKurkontext() {
     plan: d.termine.map((t) => ({ id: t.id, start: t.start, titel: t.titel })),
     planMorgen: tmM.sort((a, b) => (a.start || '').localeCompare(b.start || '')).map((t) => ({ id: t.id, start: t.start, titel: t.titel })),
     readiness: readinessKurz(d.readiness),
+    umfaenge: umf,
+    checkin: ci ? { datum: ci.datum, stimmung: ci.stimmung_1_5 ?? null, energie: ci.extra?.energie_abend ?? null, hunger: ci.hunger_1_5 ?? null, muskelkater: ci.extra?.muskelkater ?? null, gut: ci.notiz ?? null } : null,
     hinweise,
   };
   return kurkontext(s);
+}
+
+/** Nächste Trainingsvorlage (Rotation nach der zuletzt trainierten) und laufendes Training für den Heute-Button */
+export async function naechsteVorlage() {
+  const laufend = await gym.laufendesTraining(db);
+  if (laufend) return { laufend: true, name: laufend.titel || 'Training' };
+  const k = await gym.ladeUebungen(db);
+  const keys = Object.keys(k.vorlagen);
+  if (!keys.length) return { laufend: false, key: null, name: null, vorlagen: k.vorlagen };
+  const letzte = await gym.letzteKrafteinheiten(db, 5);
+  const zuletzt = letzte.find((t) => keys.includes(t.vorlage))?.vorlage;
+  const key = zuletzt ? keys[(keys.indexOf(zuletzt) + 1) % keys.length] : keys[0];
+  return { laufend: false, key, name: k.vorlagen[key].name, vorlagen: k.vorlagen };
+}
+
+/** Training direkt starten (wie Studio-Start: Kurwoche 1 mit einem Satz weniger je Übung) */
+export async function starteVorlage(key, vorlagen) {
+  const profil = await db.get('profil', 'me');
+  const kt = calc.kurTag(profil?.kur_start, calc.isoDatum(), profil?.kur_tage ?? 21);
+  const abzug = kt.status === 'laeuft' && kt.tag <= 7 ? 1 : 0;
+  return gym.startTraining(db, key, vorlagen, new Date(), abzug);
 }

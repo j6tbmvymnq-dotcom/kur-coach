@@ -8,11 +8,25 @@ import { pruefePlan, speicherePlan } from '../plan.js';
 import { icon } from './icons.js';
 import { h, toast, kopiere, fehlerText, zfEingabe, hhmm, pad2 } from './util.js';
 
-export function sheet(titel, bauen, beimSchliessen) {
+/** Sticky Fußleiste für Speichern-Buttons: bleibt über der iOS-Tastatur erreichbar */
+export function fuss(...kinder) {
+  return h('div', { class: 'sheet-fuss' }, kinder);
+}
+
+/** opts.fokus: erstes Feld sofort fokussieren (nur Schritte/Gewicht; sonst springt die Tastatur unnötig auf) */
+export function sheet(titel, bauen, beimSchliessen, opts = {}) {
   const body = h('div', { class: 'sheet-body' });
   const bg = h('div', { class: 'sheet-bg' });
   const esc = (e) => { if (e.key === 'Escape') close(); };
-  function close() { bg.remove(); document.removeEventListener('keydown', esc); if (beimSchliessen) beimSchliessen(); }
+  // iOS: Die Tastatur verkleinert nur den sichtbaren Bereich -> Sheet-Hintergrund an die visuelle Fläche anpassen
+  const vv = window.visualViewport;
+  const anpassen = () => { if (vv) { bg.style.top = `${vv.offsetTop}px`; bg.style.bottom = 'auto'; bg.style.height = `${vv.height}px`; } };
+  if (vv) { vv.addEventListener('resize', anpassen); vv.addEventListener('scroll', anpassen); }
+  function close() {
+    bg.remove(); document.removeEventListener('keydown', esc);
+    if (vv) { vv.removeEventListener('resize', anpassen); vv.removeEventListener('scroll', anpassen); }
+    if (beimSchliessen) beimSchliessen();
+  }
   const panel = h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': titel },
     h('div', { class: 'sheet-kopf' },
       h('h2', null, titel),
@@ -23,8 +37,10 @@ export function sheet(titel, bauen, beimSchliessen) {
   bg.append(panel);
   document.body.append(bg);
   bauen(body, close);
-  const first = body.querySelector('input,textarea');
-  if (first) setTimeout(() => first.focus(), 60);
+  if (opts.fokus) {
+    const first = body.querySelector('input,textarea');
+    if (first) setTimeout(() => first.focus(), 60);
+  }
   return close;
 }
 
@@ -73,21 +89,46 @@ export async function schritteSheet() {
     };
     inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') speichern(); });
     body.append(feld('Schritte heute (aktueller Stand)', inp), fb,
-      h('button', { type: 'button', class: 'btn primaer gross', onclick: speichern }, 'Speichern'));
-  });
+      fuss(h('button', { type: 'button', class: 'btn primaer gross', onclick: speichern }, 'Speichern')));
+  }, null, { fokus: true });
 }
 
 // ---------------------------------------------------------------- Wiegen
 const BEDINGUNGEN = [['nuechtern', 'Nüchtern'], ['nach_sauna', 'Nach Sauna'], ['nach_sport', 'Nach Sport'], ['sonstiges', 'Sonstiges']];
+const UMFANG_LABEL = { schulter: 'Schulter (größter Umfang)', brust: 'Brust', taille: 'Taille (Nabel)', arm: 'Oberarm (angespannt)' };
+const UMFANG_TAGE = [1, 11, 21];
 
-export function wiegenSheet() {
+/** Klappbarer Bereich: Knopf (44 px) + Inhalt; gibt [knopf, inhalt] zurück */
+function klappe(label, inhalt, offen = false) {
+  inhalt.hidden = !offen;
+  const pfeil = h('span', { html: icon(offen ? 'up' : 'down', 18) });
+  const knopf = h('button', { type: 'button', class: 'btn klein klappe-knopf', 'aria-expanded': String(offen) }, label, ' ', pfeil);
+  knopf.addEventListener('click', () => {
+    inhalt.hidden = !inhalt.hidden;
+    knopf.setAttribute('aria-expanded', String(!inhalt.hidden));
+    pfeil.innerHTML = icon(inhalt.hidden ? 'down' : 'up', 18);
+  });
+  return [knopf, inhalt];
+}
+
+export async function wiegenSheet() {
+  const datumHeute = calc.isoDatum();
+  let umfAlt = null, kurtag = null;
+  try {
+    umfAlt = await db.get('messungen', `${datumHeute}-umfang`);
+    const p = await db.get('profil', 'me');
+    kurtag = calc.kurTag(p?.kur_start, datumHeute, p?.kur_tage || 21);
+  } catch { /* Vorbelegung optional */ }
+  const messTag = kurtag?.status === 'laeuft' && UMFANG_TAGE.includes(kurtag.tag);
   sheet('Wiegen eintragen', (body, close) => {
-    let bedingung = 'nuechtern';
+    let bedingung = calc.bedingungNachUhrzeit(new Date());
     const gew = zahlInput(null, { platzhalter: 'kg' });
     const kfa = zahlInput(null, { platzhalter: '%' });
     const musk = zahlInput(null, { platzhalter: 'kg' });
     const visz = zahlInput(null, { platzhalter: 'Stufe' });
     const puls = zahlInput(null, { platzhalter: 'Schläge/min', ganz: true });
+    const umf = {};
+    for (const k of calc.UMFANG_FELDER) umf[k] = zahlInput(umfAlt?.extra?.umfaenge?.[k] ?? null, { platzhalter: 'cm' });
     const fb = fehlerBox();
     const chips = h('div', { class: 'chips', role: 'radiogroup', 'aria-label': 'Bedingung' });
     const zeichne = () => {
@@ -98,37 +139,63 @@ export function wiegenSheet() {
     };
     zeichne();
     const speichern = async () => {
+      zeigeFehler(fb, '');
+      const gtxt = String(gew.value).trim();
       const g = calc.zahl(gew.value);
-      if (g == null || g < 30 || g > 300) { zeigeFehler(fb, 'Bitte ein Gewicht zwischen 30 und 300 kg eingeben.'); return; }
-      const jetzt = new Date();
-      const row = {
-        id: `${calc.isoDatum(jetzt)}-${pad2(jetzt.getHours())}${pad2(jetzt.getMinutes())}`,
-        datum: calc.isoDatum(jetzt), zeit: hhmm(jetzt), bedingung, gewicht: g, quelle: 'manuell',
-      };
-      for (const [k, inp] of [['kfa', kfa], ['muskelmasse', musk], ['viszeralfett', visz], ['ruhepuls', puls]]) {
-        const n = calc.zahl(inp.value);
-        if (n != null) row[k] = n;
+      const umfWerte = {};
+      for (const k of calc.UMFANG_FELDER) {
+        const n = calc.zahl(umf[k].value);
+        if (String(umf[k].value).trim() && (n == null || n < 10 || n > 250)) { zeigeFehler(fb, `${UMFANG_LABEL[k]}: bitte einen Wert in cm (10 bis 250).`); return; }
+        if (n != null) umfWerte[k] = n;
       }
-      await db.put('messungen', row);
-      toast('Messung gespeichert');
+      const hatUmfang = Object.keys(umfWerte).length > 0;
+      if (gtxt && (g == null || g < 30 || g > 300)) { zeigeFehler(fb, 'Bitte ein Gewicht zwischen 30 und 300 kg eingeben.'); return; }
+      if (!gtxt && !hatUmfang) { zeigeFehler(fb, 'Bitte ein Gewicht oder Umfänge eingeben.'); return; }
+      const jetzt = new Date();
+      if (g != null) {
+        const row = {
+          id: `${calc.isoDatum(jetzt)}-${pad2(jetzt.getHours())}${pad2(jetzt.getMinutes())}`,
+          datum: calc.isoDatum(jetzt), zeit: hhmm(jetzt), bedingung, gewicht: g, quelle: 'manuell',
+        };
+        for (const [k, inp] of [['kfa', kfa], ['muskelmasse', musk], ['viszeralfett', visz], ['ruhepuls', puls]]) {
+          const n = calc.zahl(inp.value);
+          if (n != null) row[k] = n;
+        }
+        await db.put('messungen', row);
+      }
+      if (hatUmfang) {
+        const dat = calc.isoDatum(jetzt);
+        const alt = await db.get('messungen', `${dat}-umfang`);
+        await db.put('messungen', calc.umfangZeile(dat, umfWerte, hhmm(jetzt), alt));
+      }
+      toast(g != null && hatUmfang ? 'Messung und Umfänge gespeichert' : hatUmfang ? 'Umfänge gespeichert' : 'Messung gespeichert');
       close();
     };
+    const mehr = h('div', { class: 'klappe-inhalt' },
+      feld('Muskelmasse (kg)  – optional', musk), feld('Viszeralfett  – optional', visz), feld('Ruhepuls  – optional', puls),
+      h('div', { class: 'feld' }, h('span', { class: 'feld-label' }, 'Bedingung'), chips));
+    const umfBox = h('div', { class: 'klappe-inhalt' },
+      h('p', { class: 'muted klein-text' }, 'Tag 1, 11 und 21 messen – Schulter/Taille-Verhältnis zeigt Breite besser als die Waage'),
+      h('div', { class: 'umfang-raster' }, calc.UMFANG_FELDER.map((k) => feld(UMFANG_LABEL[k], umf[k]))));
+    const [kMehr] = klappe('Mehr', mehr);
+    const [kUmf] = klappe('Umfänge (cm)', umfBox, messTag || !!umfAlt);
     body.append(
       feld('Gewicht (kg)', gew), feld('Körperfett (%)  – optional', kfa),
-      feld('Muskelmasse (kg)  – optional', musk), feld('Viszeralfett  – optional', visz),
-      feld('Ruhepuls  – optional', puls),
-      h('div', { class: 'feld' }, h('span', { class: 'feld-label' }, 'Bedingung'), chips),
-      fb, h('button', { type: 'button', class: 'btn primaer gross', onclick: speichern }, 'Speichern'));
-  });
+      h('div', { class: 'klappe-knoepfe' }, kMehr, kUmf), mehr, umfBox,
+      fb, fuss(h('button', { type: 'button', class: 'btn primaer gross', onclick: speichern }, 'Speichern')));
+  }, null, { fokus: true });
 }
 
 // ---------------------------------------------------------------- KURLOG
 function alsListe(x) { return Array.isArray(x) ? x : x ? [x] : []; }
 
 export function kurlogSheet() {
+  // Zwischenablage MUSS synchron im Klick-Kontext angefragt werden (iOS verlangt die Nutzergeste)
+  let clipPromise = null;
+  try { if (navigator.clipboard?.readText) clipPromise = navigator.clipboard.readText(); } catch { clipPromise = null; }
   sheet('KURLOG importieren', (body, close) => {
     const ta = h('textarea', {
-      rows: '9', placeholder: 'KURLOG-Block aus dem Claude-Chat hier einfügen', autocapitalize: 'off',
+      rows: '5', placeholder: 'KURLOG-Block aus dem Claude-Chat hier einfügen', autocapitalize: 'off',
       autocorrect: 'off', spellcheck: 'false', class: 'kurlog-ta',
     });
     const fb = fehlerBox();
@@ -136,12 +203,12 @@ export function kurlogSheet() {
     const aktion = h('div', { class: 'btn-reihe' });
     let norm = null;
 
-    const pruefen = async () => {
+    const pruefen = async (still = false) => {
       zeigeFehler(fb, '');
       vorschau.hidden = true;
       norm = null;
       const text = ta.value.trim();
-      if (!text) { zeigeFehler(fb, 'Bitte zuerst den KURLOG-Text einfügen.'); return; }
+      if (!text) { if (!still) zeigeFehler(fb, 'Bitte zuerst den KURLOG-Text einfügen.'); return; }
       let res;
       try { res = parseKurlog(text); } catch (e) { res = { ok: false, fehler: fehlerText(e) }; }
       if (!res.ok) {
@@ -190,14 +257,129 @@ export function kurlogSheet() {
       }
     };
 
+    // Fallback-Knopf: Zwischenablage jetzt (mit Tipp) lesen
+    const einfuegen = async () => {
+      try {
+        const t = await navigator.clipboard.readText();
+        if (!t || !t.trim()) { zeigeFehler(fb, 'Die Zwischenablage ist leer.'); return; }
+        ta.value = t;
+        await pruefen();
+      } catch { zeigeFehler(fb, 'Zugriff auf die Zwischenablage nicht erlaubt. Text bitte lange ins Feld tippen und „Einfügen“ wählen.'); }
+    };
+
     function zeichneAktion(bereit) {
       aktion.replaceChildren(
-        h('button', { type: 'button', class: 'btn', onclick: pruefen }, 'Prüfen'),
-        ...(bereit ? [h('button', { type: 'button', class: 'btn primaer', onclick: (e) => uebernehmenKlick(e.currentTarget) }, 'Übernehmen')] : []));
+        ...(bereit
+          ? [h('button', { type: 'button', class: 'btn primaer gross', onclick: (e) => uebernehmenKlick(e.currentTarget) }, 'Übernehmen')]
+          : [h('button', { type: 'button', class: 'btn', onclick: einfuegen }, h('span', { html: icon('copy', 20) }), ' Aus Zwischenablage einfügen'),
+            h('button', { type: 'button', class: 'btn', onclick: () => pruefen() }, 'Prüfen')]));
     }
-    ta.addEventListener('input', () => { if (norm) { norm = null; vorschau.hidden = true; zeichneAktion(false); } });
+    ta.addEventListener('input', () => { if (norm) { norm = null; vorschau.hidden = true; } zeichneAktion(false); });
     zeichneAktion(false);
-    body.append(ta, fb, vorschau, aktion);
+    body.append(ta, fb, vorschau, fuss(aktion));
+
+    // Automatisch: Zwischenablage lesen, nur bei gültigem KURLOG einsetzen und prüfen (Fehler still)
+    if (clipPromise) {
+      clipPromise.then(async (t) => {
+        if (!t || !t.trim() || ta.value.trim()) return;
+        let ok = false;
+        try { ok = parseKurlog(t).ok; } catch { ok = false; }
+        if (!ok) return;
+        ta.value = t;
+        await pruefen(true);
+      }).catch(() => { /* iOS/Browser verweigert: Fallback-Knopf bleibt */ });
+    }
+  });
+}
+
+// ---------------------------------------------------------------- Schnell-Mahlzeit
+export function mahlzeitSheet() {
+  sheet('Mahlzeit eintragen', (body, close) => {
+    const name = h('input', { type: 'text', autocomplete: 'off', enterkeyhint: 'next', placeholder: 'z. B. Skyr mit Nüssen' });
+    const kcal = zahlInput(null, { ganz: true, platzhalter: 'kcal' });
+    const prot = zahlInput(null, { platzhalter: 'g Protein' });
+    const kh = zahlInput(null, { platzhalter: 'g' });
+    const fett = zahlInput(null, { platzhalter: 'g' });
+    const zeit = h('input', { type: 'time', value: hhmm(new Date()) });
+    const fb = fehlerBox();
+    const liste = h('div', { class: 'vorschlag-liste' });
+
+    const speichere = async (werte) => {
+      const jetzt = new Date();
+      const datum = calc.isoDatum(jetzt);
+      const vorh = (await db.byDatum('mahlzeiten', datum)).map((m) => m.id);
+      const row = calc.mahlzeitZeile({ ...werte, datum, zeit: werte.zeit || hhmm(jetzt) }, vorh);
+      if (!row) return false;
+      await db.put('mahlzeiten', row);
+      toast('Mahlzeit gespeichert');
+      close();
+      return true;
+    };
+    const speichern = async () => {
+      const k = calc.zahl(kcal.value);
+      if (!name.value.trim()) { zeigeFehler(fb, 'Bitte einen Namen eingeben.'); return; }
+      if (k == null || k < 0 || k > 5000) { zeigeFehler(fb, 'Bitte kcal zwischen 0 und 5.000 eingeben.'); return; }
+      await speichere({ name: name.value, kcal: k, protein: prot.value, kh: kh.value, fett: fett.value, zeit: zeit.value || null });
+    };
+    const mehr = h('div', { class: 'klappe-inhalt' }, feld('Kohlenhydrate (g)  – optional', kh), feld('Fett (g)  – optional', fett), feld('Uhrzeit', zeit));
+    const [kMehr] = klappe('Mehr', mehr);
+    body.append(
+      feld('Name', name),
+      h('div', { class: 'umfang-raster' }, feld('Kalorien', kcal), feld('Protein (g)', prot)),
+      h('div', { class: 'klappe-knoepfe' }, kMehr), mehr, fb,
+      h('div', null, h('h3', { class: 'klein-titel' }, 'Wie gestern / zuletzt'), liste),
+      fuss(h('button', { type: 'button', class: 'btn primaer gross', onclick: speichern }, 'Speichern')));
+
+    db.all('mahlzeiten').then((alle) => {
+      const v = calc.mahlzeitVorschlaege(alle, 8);
+      if (!v.length) { liste.append(h('p', { class: 'leer' }, 'Noch keine früheren Mahlzeiten.')); return; }
+      liste.replaceChildren(...v.map((m) => h('button', {
+        type: 'button', class: 'vorschlag',
+        onclick: () => speichere({ name: m.beschreibung, kcal: m.kcal, protein: m.protein, kh: m.kh, fett: m.fett }),
+      }, h('span', { class: 'vorschlag-name' }, m.beschreibung),
+      h('span', { class: 'muted' }, `${Math.round(m.kcal)} kcal` + (m.protein != null ? ` · ${Math.round(m.protein)} g P` : '')))));
+    }).catch(() => { liste.replaceChildren(); });
+  });
+}
+
+// ---------------------------------------------------------------- Abend-Check-in
+const KATER_LABEL = { keiner: 'Keiner', leicht: 'Leicht', stark: 'Stark' };
+
+export async function checkinSheet() {
+  const datum = calc.isoDatum();
+  const tw = (await db.get('tageswerte', datum)) || {};
+  sheet('Abend-Check-in', (body, close) => {
+    const w = { stimmung: tw.stimmung_1_5 ?? null, energie: tw.extra?.energie_abend ?? null, hunger: tw.hunger_1_5 ?? null, muskelkater: tw.extra?.muskelkater ?? null };
+    const gut = h('textarea', { rows: '2', placeholder: 'Eine gute Sache heute', maxlength: '300', class: 'kurlog-ta' });
+    gut.value = tw.notiz || '';
+    const skala = (label, key) => {
+      const reihe = h('div', { class: 'skala', role: 'radiogroup', 'aria-label': label });
+      const zeichne = () => reihe.replaceChildren(...[1, 2, 3, 4, 5].map((n) => h('button', {
+        type: 'button', role: 'radio', 'aria-checked': String(w[key] === n), class: 'chip' + (w[key] === n ? ' aktiv' : ''),
+        onclick: () => { w[key] = n; zeichne(); },
+      }, String(n))));
+      zeichne();
+      return h('div', { class: 'feld' }, h('span', { class: 'feld-label' }, label), reihe);
+    };
+    const kater = h('div', { class: 'chips', role: 'radiogroup', 'aria-label': 'Muskelkater' });
+    const zeichneKater = () => kater.replaceChildren(...Object.entries(KATER_LABEL).map(([k, t]) => h('button', {
+      type: 'button', role: 'radio', 'aria-checked': String(w.muskelkater === k), class: 'chip' + (w.muskelkater === k ? ' aktiv' : ''),
+      onclick: () => { w.muskelkater = k; zeichneKater(); },
+    }, t)));
+    zeichneKater();
+    const speichern = async () => {
+      const alt = await db.get('tageswerte', datum);
+      const f = calc.checkinFelder({ ...w, gut: gut.value }, alt?.extra);
+      if (!Object.keys(f).length) { toast('Nichts eingetragen'); return; }
+      await db.patch('tageswerte', datum, { datum, ...f });
+      toast('Check-in gespeichert');
+      close();
+    };
+    body.append(skala('Stimmung (1 schlecht, 5 sehr gut)', 'stimmung'), skala('Energie (1 leer, 5 voll)', 'energie'),
+      skala('Hunger (1 keiner, 5 sehr groß)', 'hunger'),
+      h('div', { class: 'feld' }, h('span', { class: 'feld-label' }, 'Muskelkater'), kater),
+      feld('Eine gute Sache heute', gut),
+      fuss(h('button', { type: 'button', class: 'btn primaer gross', onclick: speichern }, 'Speichern')));
   });
 }
 

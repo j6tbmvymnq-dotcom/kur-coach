@@ -5,7 +5,8 @@ import { feld, zahlInput } from './sheet.js';
 
 export const STANDARD = { kur_start: '2026-11-25', kur_tage: 21 };
 
-export function profilFormular(profil = {}, { mitStandard = false } = {}) {
+/** onAenderung: wird nach jeder Änderung (Feld verlassen, Chip getippt) aufgerufen – für Autospeichern */
+export function profilFormular(profil = {}, { mitStandard = false, onAenderung = null } = {}) {
   const p = profil || {};
   const std = mitStandard ? STANDARD : {};
   const v = (k) => p[k] ?? std[k] ?? null;
@@ -22,7 +23,7 @@ export function profilFormular(profil = {}, { mitStandard = false } = {}) {
   const chips = h('div', { class: 'chips', role: 'radiogroup', 'aria-label': 'Geschlecht' });
   const zeichneChips = () => chips.replaceChildren(...[['m', 'Männlich'], ['w', 'Weiblich']].map(([k, t]) => h('button', {
     type: 'button', role: 'radio', 'aria-checked': String(geschlecht === k), class: 'chip' + (geschlecht === k ? ' aktiv' : ''),
-    onclick: () => { geschlecht = k; zeichneChips(); },
+    onclick: () => { geschlecht = k; zeichneChips(); if (onAenderung) onAenderung(); },
   }, t)));
   zeichneChips();
 
@@ -34,6 +35,8 @@ export function profilFormular(profil = {}, { mitStandard = false } = {}) {
     feld('Kurstart', start), feld('Kurtage', tage),
     feld('Ärztliche Vorgaben (optional)', arzt),
     h('label', { class: 'check-zeile' }, sperre, h('span', null, 'Sauna ärztlich gesperrt')));
+
+  if (onAenderung) for (const box of [koerper, kur]) box.addEventListener('change', () => onAenderung());
 
   /** -> { fehler: string|null, werte } (werte für Profil; einstellungen separat gemergt) */
   function lesen({ koerperPruefen = true, kurPruefen = true } = {}) {

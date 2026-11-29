@@ -156,5 +156,19 @@ export default function (t) {
     t.wahr(/gestern: kcal – \| protein – g \| schritte – \| training: –/.test(leer), 'kurkontext: fehlende Werte als Strich');
     t.wahr(!/trend_7d|hinweise/.test(leer), 'kurkontext: trend und hinweise entfallen, wenn leer');
     t.wahr(/plan_heute: –/.test(leer), 'kurkontext: leerer Plan als Strich');
+
+    t.gruppe('KURKONTEXT Umfänge und Check-in');
+    const mitU = kurkontext({ tag: 5, kurTage: 21, datum: '2026-11-29', profil: {}, ziele: {}, plan: [],
+      umfaenge: { datum: '2026-11-25', schulter: 120, brust: 104, taille: 84, arm: 38, verhaeltnis: 1.43 },
+      checkin: { datum: '2026-11-28', stimmung: 4, energie: 3, hunger: 2, muskelkater: 'leicht', gut: 'Spaziergang im Schnee' } });
+    t.wahr(mitU.includes('umfaenge_cm (2026-11-25): schulter 120,0 | brust 104,0 | taille 84,0 | arm 38,0 | schulter/taille 1,43'), 'kurkontext: Umfänge ausgegeben');
+    t.wahr(mitU.includes('abend_checkin (2026-11-28): stimmung 4/5 | energie 3/5 | hunger 2/5 | muskelkater leicht | gute_sache: Spaziergang im Schnee'), 'kurkontext: Abend-Check-in ausgegeben');
+    t.wahr(!/umfaenge_cm|abend_checkin/.test(kurkontext({ tag: 1, kurTage: 21, datum: '2026-11-25', profil: {}, ziele: {}, plan: [], umfaenge: null, checkin: null })), 'kurkontext: ohne Daten keine Zeilen');
+
+    // tageswerte-extra wird beim Übernehmen mit dem lokalen extra gemergt
+    const spei2 = { tageswerte: { '2026-11-29': { datum: '2026-11-29', extra: { muskelkater: 'leicht' } } } };
+    const db2 = { async get(tab, key) { return spei2[tab]?.[key]; }, async put() {}, async patch(tab, key, f) { spei2[tab][key] = { ...spei2[tab][key], ...f }; } };
+    await uebernehmen({ tageswerte: [{ datum: '2026-11-29', schritte: 100, extra: { quelle_x: 1 } }] }, db2);
+    t.gleich(spei2.tageswerte['2026-11-29'].extra, { muskelkater: 'leicht', quelle_x: 1 }, 'uebernehmen: tageswerte.extra gemergt statt ersetzt');
   });
 }

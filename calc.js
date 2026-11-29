@@ -535,3 +535,115 @@ export function neueBestwerte(saetzeHeute = [], saetzeHistorie = []) {
     .filter(([id, e]) => e > (best[id] ?? 0))
     .map(([uebung_id, e]) => ({ uebung_id, e1rm: e, vorher: best[uebung_id] ?? null }));
 }
+
+// ---------------------------------------------------------------- Messungen (Gewicht vs. Umfang), Wiegen-Vorbelegung
+/** Messungen mit Gewicht, älteste zuerst. Zeilen ohne gewicht (z. B. Umfang-Zeilen) werden ignoriert. */
+export function messungenAufsteigend(alle = []) {
+  return alle.filter((m) => m && !m.geloescht && m.gewicht != null)
+    .sort((a, b) => `${a.datum} ${a.zeit || ''}`.localeCompare(`${b.datum} ${b.zeit || ''}`));
+}
+
+/** Eine Messung pro Tag (aufsteigend): nüchterne bevorzugt, sonst die früheste des Tages. */
+export function messungenProTag(alle = []) {
+  const proTag = new Map();
+  for (const m of messungenAufsteigend(alle)) {
+    const alt = proTag.get(m.datum);
+    if (!alt || (alt.bedingung !== 'nuechtern' && m.bedingung === 'nuechtern')) proTag.set(m.datum, m);
+  }
+  return [...proTag.values()];
+}
+
+/** Letzte Messung mit Gewicht */
+export function letzteMessung(alle = []) {
+  return messungenProTag(alle).at(-1) || null;
+}
+
+/** Bedingung fürs Wiegen nach Uhrzeit: vor 10:00 nüchtern, sonst sonstiges */
+export function bedingungNachUhrzeit(jetzt = new Date()) {
+  return jetzt.getHours() < 10 ? 'nuechtern' : 'sonstiges';
+}
+
+export const UMFANG_FELDER = ['schulter', 'brust', 'taille', 'arm'];
+
+/** Umfang-Zeile: id <datum>-umfang, bedingung 'umfang', gewicht null, extra.umfaenge {schulter,brust,taille,arm}; null ohne Wert */
+export function umfangZeile(datum, werte = {}, zeit = null, alt = null) {
+  const umf = {};
+  let any = false;
+  for (const k of UMFANG_FELDER) {
+    const n = zahl(werte[k]);
+    // nicht eingegebene Felder behalten den bisherigen Wert desselben Tages
+    const v = n != null ? n : (zahl(alt?.extra?.umfaenge?.[k]) ?? null);
+    umf[k] = v;
+    if (v != null) any = true;
+  }
+  if (!any) return null;
+  const row = { id: `${datum}-umfang`, datum, bedingung: 'umfang', gewicht: null, quelle: 'manuell', extra: { ...(alt?.extra || {}), umfaenge: umf } };
+  if (zeit) row.zeit = zeit;
+  return row;
+}
+
+/** Neueste Umfang-Zeile (mit mind. einem Wert) oder null */
+export function letzteUmfaenge(alle = []) {
+  const z = alle.filter((m) => m && !m.geloescht && m.extra?.umfaenge && UMFANG_FELDER.some((k) => zahl(m.extra.umfaenge[k]) != null))
+    .sort((a, b) => String(a.datum).localeCompare(String(b.datum)));
+  const m = z.at(-1);
+  if (!m) return null;
+  const u = {};
+  for (const k of UMFANG_FELDER) u[k] = zahl(m.extra.umfaenge[k]);
+  return { datum: m.datum, ...u, verhaeltnis: u.schulter != null && u.taille ? runde(u.schulter / u.taille, 2) : null };
+}
+
+// ---------------------------------------------------------------- Schnell-Mahlzeit
+/** Nächste freie id <datum>-manuellN (eigener Präfix, damit KURLOG-ids wie <datum>-snack1 nie überschrieben werden) */
+export function snackId(datum, vorhandeneIds = []) {
+  const set = new Set(vorhandeneIds);
+  let n = 1;
+  while (set.has(`${datum}-manuell${n}`)) n++;
+  return `${datum}-manuell${n}`;
+}
+
+/** Letzte n verschiedene Mahlzeiten (Name + kcal + Protein), neueste zuerst; Zeilen ohne Name/kcal übersprungen */
+export function mahlzeitVorschlaege(mahlzeiten = [], n = 8) {
+  const sortiert = mahlzeiten.filter((m) => m && !m.geloescht && String(m.beschreibung || '').trim() && zahl(m.kcal) != null)
+    .sort((a, b) => `${b.datum} ${b.zeit || ''}`.localeCompare(`${a.datum} ${a.zeit || ''}`));
+  const gesehen = new Set();
+  const out = [];
+  for (const m of sortiert) {
+    const name = String(m.beschreibung).trim();
+    const key = `${name.toLowerCase()}|${zahl(m.kcal)}|${zahl(m.protein) ?? ''}`;
+    if (gesehen.has(key)) continue;
+    gesehen.add(key);
+    out.push({ beschreibung: name, kcal: zahl(m.kcal), protein: zahl(m.protein), kh: zahl(m.kh), fett: zahl(m.fett) });
+    if (out.length >= n) break;
+  }
+  return out;
+}
+
+/** Neue manuelle Mahlzeit-Zeile (Felder laut schema.sql, quelle 'manuell'); null bei fehlendem Namen/kcal */
+export function mahlzeitZeile({ datum, zeit, name, kcal, protein, kh, fett }, vorhandeneIds = []) {
+  const k = zahl(kcal);
+  const nm = String(name ?? '').trim();
+  if (!nm || k == null || k < 0) return null;
+  const row = { id: snackId(datum, vorhandeneIds), datum, zeit, typ: 'snack', beschreibung: nm, kcal: Math.round(k), konfidenz: 'niedrig', extra: { quelle: 'manuell' } };
+  for (const [f, v] of [['protein', protein], ['kh', kh], ['fett', fett]]) { const n = zahl(v); if (n != null) row[f] = n; }
+  return row;
+}
+
+// ---------------------------------------------------------------- Abend-Check-in
+export const KATER = ['keiner', 'leicht', 'stark'];
+
+/** Felder fürs Patchen von tageswerte; extra wird mit dem bisherigen extra gemergt. Leere Werte werden weggelassen. */
+export function checkinFelder({ stimmung, energie, hunger, muskelkater, gut } = {}, altExtra = null) {
+  const f = {};
+  const eins = (v) => { const n = zahl(v); return n != null && n >= 1 && n <= 5 ? Math.round(n) : null; };
+  if (eins(stimmung) != null) f.stimmung_1_5 = eins(stimmung);
+  if (eins(hunger) != null) f.hunger_1_5 = eins(hunger);
+  const g = String(gut ?? '').trim();
+  if (g) f.notiz = g;
+  // Energie abends getrennt von energie_1_5 (Morgenwert, geht in die Readiness ein)
+  const ex = {};
+  if (eins(energie) != null) ex.energie_abend = eins(energie);
+  if (KATER.includes(muskelkater)) ex.muskelkater = muskelkater;
+  if (Object.keys(ex).length) f.extra = { ...(altExtra || {}), ...ex };
+  return f;
+}

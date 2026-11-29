@@ -8,7 +8,7 @@ import { trainingsExportAusDb, planZuruecksetzen } from '../plan.js';
 import { ladeReadiness } from './daten.js';
 import { zeigeSession } from './studio-sess.js';
 import { zeigeEnde } from './studio-ende.js';
-import { wakeLockAus } from './studio-timer.js';
+import { wakeLockAus, trainingsModus } from './studio-timer.js';
 
 // Während des Trainings darf ein Datenbank-Change die Ansicht nicht neu aufbauen (Eingaben gehen sonst verloren)
 export const keinAutoRender = true;
@@ -32,6 +32,7 @@ export function liniendiagramm(verlauf) {
 }
 
 export async function render(el) {
+  trainingsModus(false);
   const root = h('div', { class: 'seite schmal studio' });
   el.append(root);
   const S = { db, root };
@@ -47,13 +48,29 @@ export async function render(el) {
     return;
   }
 
-  S.zumStart = () => { wakeLockAus(); zeigeStart(S); };
+  S.zumStart = () => { wakeLockAus(); trainingsModus(false); window.scrollTo(0, 0); zeigeStart(S); };
   S.zumEnde = (training) => zeigeEnde(S, training);
   S.zeigeSession = (training) => zeigeSession(S, training);
 
   const laufend = await gym.laufendesTraining(db);
   if (laufend) await zeigeSession(S, laufend);
   else await zeigeStart(S);
+}
+
+/** Karte "Volumen diese Woche": harte Arbeitssätze je Muskelziel, Ist gegen Soll (Plan bzw. Richtwert 10) */
+export function volumenKarte(vol) {
+  const zeile = (m) => {
+    const anteil = Math.max(0, Math.min(100, Math.round((m.ist / (m.soll || 1)) * 100)));
+    const voll = m.ist >= m.soll;
+    return h('li', { class: 'vol-zeile', 'aria-label': `${m.label}: ${zf1(m.ist)} von ${zf1(m.soll)} Sätzen` },
+      h('span', { class: 'vol-name' }, m.label),
+      h('span', { class: 'vol-balken', 'aria-hidden': 'true' }, h('span', { class: 'vol-fuell' + (voll ? ' voll' : ''), style: `width:${anteil}%` })),
+      h('span', { class: 'vol-zahl' }, `${zf1(m.ist)} / ${zf1(m.soll)}`));
+  };
+  return h('div', { class: 'karte' },
+    h('div', { class: 'klein-titel' }, 'Volumen diese Woche'),
+    vol.length ? h('ul', { class: 'vol-liste' }, ...vol.map(zeile)) : h('p', { class: 'leer' }, 'Noch keine Sätze diese Woche.'),
+    h('p', { class: 'muted klein-text' }, 'Harte Arbeitssätze je Muskel. Soll laut Plan, ohne Plan 10 (Richtwert 10–20).'));
 }
 
 async function zeigeStart(S) {
@@ -70,8 +87,8 @@ async function zeigeStart(S) {
   };
 
   const letzte = await gym.letzteKrafteinheiten(d, 5);
-  const hist = await gym.historieAlle(d);
-  const best = gym.bestwerteListe(hist, S.katalog);
+  const [alleSaetze, alleTrainings] = await Promise.all([d.all('saetze'), d.all('trainings')]);
+  const vol = gym.wochenVolumen({ saetze: alleSaetze, trainings: alleTrainings, katalogMap: S.katalog, vorlagen: S.vorlagen, heute: calc.isoDatum() });
 
   // Nächste Vorlage = die nach der zuletzt trainierten (Rotation)
   const keys = Object.keys(S.vorlagen);
@@ -99,12 +116,12 @@ async function zeigeStart(S) {
     zeigeStart(S);
   };
   const letzteAenderung = plan?.verlauf?.[plan.verlauf.length - 1];
-  const planKarte = h('div', { class: 'karte' },
-    h('div', { class: 'klein-titel' }, 'Plan prüfen lassen'),
-    h('p', { class: 'muted' }, 'Kopiert alle Trainings, Sätze und Erholungswerte. Im Claude-Projekt einfügen, die Antwort (KURLOG mit Plan) unter „KURLOG importieren“ übernehmen.'),
-    h('button', { type: 'button', class: 'btn gross', onclick: exportKopieren }, h('span', { html: icon('copy', 22) }), ' Trainingsdaten kopieren'),
+  const planLink = h('details', { class: 'plan-link' },
+    h('summary', null, 'Plan prüfen lassen'),
+    h('p', { class: 'muted' }, 'Kopiert alle Trainings, Sätze und Erholungswerte für das Claude-Projekt. Die Antwort (KURLOG mit Plan) unter „KURLOG importieren“ übernehmen.'),
+    h('button', { type: 'button', class: 'btn', onclick: exportKopieren }, h('span', { html: icon('copy', 22) }), ' Trainingsdaten kopieren'),
     plan?.stand ? h('p', { class: 'muted' }, `Plan angepasst am ${datumDe(plan.stand.slice(0, 10))}` + (letzteAenderung?.aenderungen?.length ? ': ' + letzteAenderung.aenderungen.join(' · ') : '')) : null,
-    plan?.stand ? h('button', { type: 'button', class: 'btn', onclick: zuruecksetzen }, 'Grundplan wiederherstellen') : null);
+    plan?.stand ? h('button', { type: 'button', class: 'btn klein', onclick: zuruecksetzen }, 'Grundplan wiederherstellen') : null);
 
   let rot = false;
   try { rot = (await ladeReadiness()).ampel === 'rot'; } catch { rot = false; }
@@ -112,12 +129,12 @@ async function zeigeStart(S) {
     h('h1', { class: 'titel gross' }, 'Studio'),
     rot ? h('div', { class: 'warnung-box', role: 'alert' }, h('span', { html: icon('alert', 22) }),
       h('p', null, 'Readiness rot: heute lieber locker. Die Vorschläge haben einen Satz weniger je Übung.')) : null,
-    h('div', { class: 'info-box' }, h('span', { html: icon('clock', 22) }),
-      h('p', null, 'Auf der Watch „Traditionelles Krafttraining“ starten, dann hier das Training beginnen.')),
     h('div', { class: 'karte' },
       h('div', { class: 'klein-titel' }, 'Training starten'),
       ...vorlagenKnoepfe,
-      h('button', { type: 'button', class: 'btn gross', onclick: () => start(null) }, h('span', { html: icon('plus', 22) }), ' Frei')),
+      h('button', { type: 'button', class: 'btn', onclick: () => start(null) }, h('span', { html: icon('plus', 22) }), ' Frei'),
+      h('p', { class: 'muted klein-text' }, 'Auf der Watch „Traditionelles Krafttraining“ starten, dann hier beginnen.')),
+    volumenKarte(vol),
     h('div', { class: 'karte' },
       h('div', { class: 'klein-titel' }, 'Letzte Krafteinheiten'),
       letzte.length
@@ -125,13 +142,6 @@ async function zeigeStart(S) {
           h('span', null, datumDe(t.datum)), h('strong', null, t.titel || 'Kraft'),
           h('span', { class: 'muted' }, t.minuten ? `${t.minuten} min` : ''))))
         : h('p', { class: 'leer' }, 'Noch keine Krafteinheit.')),
-    h('div', { class: 'karte' },
-      h('div', { class: 'klein-titel' }, 'Bestwerte (e1RM)'),
-      best.length
-        ? h('ul', { class: 'edit-liste' }, ...best.map((b) => h('li', { class: 'best-zeile' },
-          h('div', { class: 'best-text' }, h('strong', null, b.name), h('span', { class: 'muted' }, `${zf1(b.best)} kg`)),
-          liniendiagramm(b.verlauf))))
-        : h('p', { class: 'leer' }, 'Sobald du Sätze erfasst hast, erscheinen hier deine Bestwerte.')),
-    planKarte);
+    planLink);
   S.zeige(seite);
 }

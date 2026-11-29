@@ -54,7 +54,7 @@
   "mittag": [
     {
       "id": "foto_mittag",
-      "text": "Mittagsjause fotografieren → Claude"
+      "text": "Mittagssnack fotografieren → Claude"
     },
     {
       "id": "protein_mittag",
@@ -147,7 +147,7 @@
     },
     {
       "id": "kein_alkohol",
-      "text": "Heute kein Alkohol ✓"
+      "text": "Heute kein Alkohol"
     },
     {
       "id": "schlafen",

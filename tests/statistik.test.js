@@ -1,4 +1,4 @@
-import { zeitraum, datenListe, baueTage, ewma, tempoProWoche, trefferTage, streakTage, besterTag, vergleich, wochenvergleich,
+import { achsenTage, gesamtAchseMoeglich, umfangReihe, umfangKennzahlen, muskelkaterText, feedbackText, bedingungText, zeitraum, datenListe, baueTage, ewma, tempoProWoche, trefferTage, streakTage, besterTag, vergleich, wochenvergleich,
   kraftReihen, saetzeProTag, wochenSaetze, kraftTag, rekorde, meilensteine, meilensteinTage, baseline, nachDatum } from '../statistik.js';
 import { baueHistorie } from '../gym.js';
 
@@ -123,4 +123,50 @@ export default async function (t) {
   t.wahr(ids.includes('trend-1kg'), '1 kg im Trend');
   t.gleich(meilensteine({ tage: [], kurStart: '2026-11-25', heute: '2026-12-15' }).map((m) => m.id), ['kurtag7', 'kurtag14', 'kurtag21'], 'Kurtage 7/14/21 nach Datum');
   t.gleich(meilensteinTage(ms).get('2026-11-25') >= 1, true, 'Meilenstein-Tage für Kalender');
+
+  t.gruppe('Statistik: Diagramm-Achse');
+  const zk = zeitraum(PROFIL, '2026-11-29', 'kur');
+  const ax = achsenTage(zk, '2026-11-29');
+  t.gleich([ax[0], ax[ax.length - 1], ax.length], ['2026-11-25', '2026-11-30', 6], 'Kurmodus: Achse bis heute + 1 Tag');
+  t.gleich(achsenTage(zk, '2026-11-25').length, 5, 'Kurtag 1: mindestens 5 Tage');
+  t.gleich(achsenTage(zk, '2026-11-20').length, 5, 'vor Kurstart: mindestens 5 Tage');
+  t.gleich(achsenTage(zk, '2026-12-15').length, 21, 'am Kurende nie über Kurende hinaus');
+  t.gleich(achsenTage(zk, '2026-12-30').length, 21, 'nach Kurende gedeckelt');
+  t.gleich([gesamtAchseMoeglich(zk, '2026-12-01'), gesamtAchseMoeglich(zk, '2026-12-02')], [false, true], 'Gesamtachse erst ab Kurtag 8');
+  t.gleich(achsenTage(zk, '2026-11-29', true).length, 6, 'Gesamtachse vor Tag 8 wird ignoriert');
+  t.gleich(achsenTage(zk, '2026-12-02', true).length, 21, 'Gesamtachse ab Tag 8: alle 21 Tage');
+  t.gleich(achsenTage(zeitraum(PROFIL, '2026-11-29', '7'), '2026-11-29').length, 7, '7-Tage-Modus unverändert');
+
+  t.gruppe('Statistik: Umfänge');
+  const um = (datum, u, o = {}) => ({ id: datum + '-umfang', datum, bedingung: 'umfang', gewicht: null, extra: { umfaenge: u }, ...o });
+  const mess = [um('2026-11-27', { schulter: '120,5', brust: 100, taille: 90, arm: null }), um('2026-11-25', { schulter: 118, brust: 99, taille: 90, arm: 36 }),
+    { datum: '2026-11-26', gewicht: 90, bedingung: 'nuechtern' }, um('2026-11-28', { schulter: 99, taille: 'x' }, { geloescht: true }), { datum: '2026-11-29', bedingung: 'umfang', extra: null }];
+  const ur = umfangReihe(mess);
+  t.gleich(ur.map((e) => e.datum), ['2026-11-25', '2026-11-27'], 'nur Umfangs-Zeilen, gelöschte/leere ignoriert, aufsteigend');
+  t.gleich(ur[1].schulter, 120.5, 'Komma-Zahl als Text wird gelesen');
+  const uk = umfangKennzahlen(ur);
+  t.gleich(uk.werte.find((w) => w.key === 'schulter').diff, 2.5, 'Schulter +2,5 cm');
+  t.gleich(uk.werte.find((w) => w.key === 'arm').diff, null, 'Arm nur ein Messtag: keine Veränderung');
+  t.gleich([uk.verhaeltnis.von, uk.verhaeltnis.bis, uk.verhaeltnis.diff], [1.31, 1.34, 0.03], 'Schulter/Taille-Verhältnis erster vs. letzter Tag');
+  t.gleich(umfangKennzahlen([]), null, 'ohne Umfänge keine Kennzahlen');
+  t.gleich(umfangKennzahlen(umfangReihe([um('2026-11-25', { schulter: 120, taille: 90 })])).verhaeltnis.diff, null, 'ein Messtag: Verhältnis ohne Veränderung');
+  t.gleich(umfangKennzahlen(umfangReihe([um('2026-11-25', { brust: 100 })])).verhaeltnis, null, 'ohne Taille kein Verhältnis');
+
+  t.gruppe('Statistik: Anzeige-Texte');
+  t.gleich(feedbackText({ pump: 4, gelenke: 2, muskelkater: 3 }), 'Pump 4 · Gelenke 2 · Muskelkater 3', 'Training-Feedback');
+  t.gleich(feedbackText({ pump: 4 }), 'Pump 4', 'Feedback teilweise');
+  t.gleich([feedbackText(null), feedbackText({}), feedbackText(undefined)], [null, null, null], 'Feedback fehlt');
+  t.gleich(muskelkaterText(2), '2', 'Muskelkater Zahl');
+  t.gleich(muskelkaterText({ beine: 3, brust: 1 }), 'Beine 3, Brust 1', 'Muskelkater je Gruppe');
+  t.gleich(muskelkaterText(null), null, 'Muskelkater fehlt');
+
+  t.gruppe('Statistik: Bedingungstexte');
+  t.gleich(bedingungText('kein_termin_vor_08:30'), 'nur ohne Termin vor 8:30', 'kein Termin vor 8:30');
+  t.gleich(bedingungText('steps<ziel*0.5'), 'nur unter 50 % des Schritteziels', 'steps<ziel*0.5');
+  t.gleich(bedingungText('steps<ziel'), 'nur unter dem Schritteziel', 'steps<ziel');
+  t.gleich(bedingungText('steps<8000'), 'nur unter 8.000 Schritten', 'steps<8000');
+  t.gleich(bedingungText('protein_unter_plan'), 'nur wenn das Protein unter Plan liegt', 'protein_unter_plan');
+  t.gleich(bedingungText('keine_aerztliche_sperre'), 'nur ohne ärztliche Sperre', 'keine_aerztliche_sperre');
+  t.gleich(bedingungText('irgendwas_neues'), 'nur unter einer Bedingung', 'unbekannt zeigt keinen Rohschlüssel');
+  t.gleich(bedingungText(null), '', 'leer');
 }

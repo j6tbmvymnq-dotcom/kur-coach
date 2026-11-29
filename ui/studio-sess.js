@@ -5,7 +5,7 @@ import { icon } from './icons.js';
 import { sheet, bestaetigen, feld, zahlInput } from './sheet.js';
 import { h, toast, zf1, zfEingabe, fehlerText } from './util.js';
 import { ladeReadiness } from './daten.js';
-import { startPause, stoppe, timerWiederherstellen, wakeLockAn, wakeLockAus, entsperreAudio, piep } from './studio-timer.js';
+import { startPause, stoppe, timerWiederherstellen, wakeLockAn, wakeLockAus, entsperreAudio, piep, trainingsModus } from './studio-timer.js';
 
 const KATEGORIEN = { beine: 'Beine', ruecken: 'Rücken', brust: 'Brust', schulter: 'Schulter', arme: 'Arme', rumpf: 'Rumpf', cardio: 'Cardio' };
 const TECHNIK_HINWEIS = 'Erstes Mal: leichter Technik-Satz. Danach Satz für Satz um 5–10 % steigern (Isolation 2,5–5 %), bis 8–12 Wdh. mit 1–2 Wdh. Reserve gehen – ab diesem Gewicht zählen die Arbeitssätze.';
@@ -24,6 +24,7 @@ export async function zeigeSession(S, training) {
   let readiness = null;
   try { readiness = (await ladeReadiness()).ampel; } catch { readiness = null; }
 
+  trainingsModus(true);
   wakeLockAn();
   timerWiederherstellen();
 
@@ -111,13 +112,13 @@ export async function zeigeSession(S, training) {
         saetze = saetze.filter((x) => x.id !== s.id);
         close(); zeichne();
       };
-      body.append(
+      body.append(...[
         (cardio || ohne) ? null : feld('Gewicht (kg)', g),
         feld(cardio ? 'Minuten' : u.einheit === 's' ? 'Sekunden' : 'Wiederholungen', w),
         (cardio || s.typ !== 'arbeit') ? null : feld('RIR (0–4, optional)', r),
         h('div', { class: 'btn-reihe' },
           h('button', { type: 'button', class: 'btn gefahr', onclick: loeschen }, h('span', { html: icon('trash', 20) }), ' Löschen'),
-          h('button', { type: 'button', class: 'btn primaer', onclick: speichern }, 'Speichern')));
+          h('button', { type: 'button', class: 'btn primaer', onclick: speichern }, 'Speichern'))].filter(Boolean));
     });
   }
 
@@ -181,10 +182,10 @@ export async function zeigeSession(S, training) {
         else { plan[idx] = { uebung_id: x.id, saetze: plan[idx].saetze }; await planSpeichern(); }
         aktivKey = null; zeichne();
       } }, h('span', null, x.name), h('small', { class: 'muted' }, x.geraet || ''));
-      body.append(
+      body.append(...[
         alt.length ? h('div', { class: 'klein-titel' }, 'Alternativen') : null, ...alt.map(knopf),
         gleiche.length ? h('div', { class: 'klein-titel' }, `Weitere: ${katName(u.kategorie)}`) : null, ...gleiche.map(knopf),
-        !alt.length && !gleiche.length ? h('p', { class: 'muted' }, 'Keine Alternativen im Katalog.') : null);
+        !alt.length && !gleiche.length ? h('p', { class: 'muted' }, 'Keine Alternativen im Katalog.') : null].filter(Boolean));
     });
   }
 
@@ -222,19 +223,42 @@ export async function zeigeSession(S, training) {
   }
 
   async function beenden() {
-    const anzahl = saetze.filter((s) => !s.geloescht).length;
-    if (!anzahl) {
+    const alle = saetze.filter((s) => !s.geloescht);
+    const arbeit = alle.filter((s) => s.typ !== 'aufwaermen').length;
+    if (!alle.length) {
       if (!(await bestaetigen('Training verwerfen', 'Es wurden keine Sätze erfasst. Das Training wird gelöscht.', 'Verwerfen'))) return;
       await db.remove('trainings', training.id);
-      stoppe(); wakeLockAus(); S.zumStart();
+      stoppe(); wakeLockAus(); trainingsModus(false); S.zumStart();
       return;
     }
-    if (!(await bestaetigen('Training beenden', `${anzahl} Sätze erfasst. Training jetzt beenden?`, 'Beenden'))) return;
+    const text = arbeit ? `${arbeit} Arbeitssätze erfasst. Training jetzt beenden?` : 'Nur Aufwärmsätze erfasst. Training jetzt beenden?';
+    if (!(await bestaetigen('Training beenden', text, 'Beenden'))) return;
     try {
       await gym.beendeTraining(db, training);
-      stoppe(); wakeLockAus();
+      stoppe(); wakeLockAus(); trainingsModus(false);
       S.zumEnde(training);
     } catch (e) { toast('Beenden fehlgeschlagen: ' + fehlerText(e)); }
+  }
+
+  // Studio verlassen, ohne das Training zu beenden (Hauptnavigation ist im Training ausgeblendet)
+  function verlassen() {
+    trainingsModus(false);
+    toast('Training läuft weiter – im Studio geht es hier weiter');
+    location.hash = '#/heute';
+  }
+
+  /** "Mehr"-Menü je Übung: seltene Aktionen */
+  function mehrMenue(u) {
+    sheet(u.name, (body, close) => {
+      const eintrag = (text, ico, fn, klasse = '') => h('button', { type: 'button', class: `btn liste-btn ${klasse}`.trim(), onclick: () => { close(); fn(); } },
+        h('span', { class: 'uebersicht-name' }, ico ? h('span', { html: icon(ico, 20) }) : null, text));
+      body.append(
+        eintrag('Übung tauschen', 'sync', () => tauschen(u)),
+        eintrag('Übung hinzufügen', 'plus', hinzufuegen),
+        eintrag('Sätze mit anderer Übung tauschen', 'sync', () => saetzeTauschen(u)),
+        eintrag('Geräteeinstellung, Notiz, Gerät gewechselt', 'gear', () => geraetBearbeiten(u)),
+        eintrag('Training beenden', null, beenden, 'gefahr'));
+    });
   }
 
   // ------------------------------------------------------------ Zeichnen
@@ -321,58 +345,96 @@ export async function zeigeSession(S, training) {
     const erstesMal = !letzte && !u.einstellung;
     const technik = !cardio && !ohne && !v.gewicht;
     const arbeitFertig = rows.filter((r) => r.typ === 'arbeit').every((r) => r.erledigt);
+    const letzteUebung = idx >= plan.length - 1;
 
     const kopf = h('div', { class: 'sess-kopf' },
-      h('button', { type: 'button', class: 'btn klein', onclick: uebersicht }, h('span', { html: icon('list', 20) }), ` ${idx + 1} / ${plan.length}`),
-      h('button', { type: 'button', class: 'btn klein gefahr', onclick: beenden }, 'Training beenden'));
+      h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Studio verlassen, Training läuft weiter', onclick: verlassen, html: icon('left', 24) }),
+      h('button', { type: 'button', class: 'btn klein sess-uebersicht', onclick: uebersicht }, h('span', { html: icon('list', 20) }), ` Übung ${idx + 1} / ${plan.length}`),
+      h('button', { type: 'button', class: 'btn klein', onclick: () => mehrMenue(u) }, 'Mehr'));
+
+    // Einklappbar: Begründung, Hinweise, Technik, Notiz (offen, wenn wichtig)
+    const info = [];
+    if (!cardio && v.grund) info.push(h('div', { class: 'klein-text' }, v.grund));
+    if (v.hinweis) info.push(h('div', { class: 'hinweis' }, v.hinweis));
+    if (technik) info.push(h('div', { class: 'hinweis' }, TECHNIK_HINWEIS));
+    if (u.notiz) info.push(h('div', { class: 'muted klein-text' }, 'Notiz: ' + u.notiz));
+    if (erstesMal) info.push(h('div', { class: 'hinweis' }, 'Erstes Mal an dieser Übung: Geräteeinstellung notieren (Mehr, Geräteeinstellung) und ein Foto machen.'));
+    const meta = [katName(u.kategorie), u.geraet, u.einstellung ? `Einstellung: ${u.einstellung}` : null].filter(Boolean).join(' · ');
 
     const karte = h('div', { class: 'karte uebung-karte' },
-      h('div', { class: 'muted' }, `${katName(u.kategorie)}${u.geraet ? ' · ' + u.geraet : ''}`),
+      h('div', { class: 'muted klein-text' }, meta),
       h('h1', { class: 'titel' }, u.name),
-      h('button', { type: 'button', class: 'geraet-box', onclick: () => geraetBearbeiten(u) },
-        u.einstellung ? h('span', null, h('strong', null, 'Einstellung: '), u.einstellung) : h('span', { class: 'muted' }, 'Geräteeinstellung notieren'),
-        u.notiz ? h('span', { class: 'muted' }, u.notiz) : null),
-      erstesMal ? h('div', { class: 'info-box' }, h('span', { html: icon('alert', 22) }), h('p', null, 'Erstes Mal an dieser Übung: Geräteeinstellung notieren (Sitz, Polster) und ein Foto machen.')) : null,
-      h('div', { class: 'vergleich' },
-        h('div', null, h('span', { class: 'muted' }, 'Letztes Mal: '), letztText || 'noch keine Daten'),
-        h('div', null, h('span', { class: 'muted' }, 'Heute: '), h('strong', null, heuteText)),
-        !cardio ? h('div', { class: 'muted klein-text' }, v.grund) : null,
-        v.hinweis ? h('div', { class: 'hinweis' }, v.hinweis) : null,
-        technik ? h('div', { class: 'hinweis' }, TECHNIK_HINWEIS) : null));
+      h('div', { class: 'vergleich kompakt' },
+        h('span', null, h('span', { class: 'muted' }, 'Letztes Mal '), letztText || 'noch keine Daten'),
+        h('span', null, h('span', { class: 'muted' }, '→ Heute '), h('strong', null, heuteText))),
+      info.length ? h('details', { class: 'kopf-info', open: (erstesMal || technik || !!v.hinweis) ? true : null },
+        h('summary', null, 'Begründung und Hinweise'), ...info) : null);
 
     const nochLeer = !saetze.some((s) => !s.geloescht);
     const allg = nochLeer ? allgemeinAufwaermen() : null;
 
-    const liste = h('div', { class: 'saetze' }, ...rows.map((r) => (aktivRow && r === aktivRow ? aktiveZeile(r, d) : kompakteZeile(r, d))));
-
-    const mehr = h('div', { class: 'btn-reihe' },
-      h('button', { type: 'button', class: 'btn klein', onclick: () => { extra[u.id] = (extra[u.id] || 0) + 1; aktivKey = null; zeichne(); } }, h('span', { html: icon('plus', 18) }), ' Satz'),
-      h('button', { type: 'button', class: 'btn klein', onclick: () => tauschen(u) }, h('span', { html: icon('sync', 18) }), ' Übung tauschen'),
-      h('button', { type: 'button', class: 'btn klein', onclick: () => saetzeTauschen(u) }, h('span', { html: icon('sync', 18) }), ' Sätze tauschen'),
-      h('button', { type: 'button', class: 'btn klein', onclick: hinzufuegen }, h('span', { html: icon('plus', 18) }), ' Übung'));
+    const liste = h('div', { class: 'saetze' }, ...rows.map((r) => (aktivRow && r === aktivRow ? aktiveZeile(r, d) : kompakteZeile(r, d))),
+      h('button', { type: 'button', class: 'btn klein satz-plus', onclick: () => { extra[u.id] = (extra[u.id] || 0) + 1; aktivKey = null; zeichne(); } }, h('span', { html: icon('plus', 18) }), ' Satz'));
 
     const unten = h('div', { class: 'sess-unten' },
       h('button', { type: 'button', class: 'btn', disabled: idx === 0, 'aria-label': 'Vorherige Übung', onclick: () => { idx--; aktivKey = null; zeichne(); } }, h('span', { html: icon('left', 24) })),
-      idx < plan.length - 1
+      !letzteUebung
         ? h('button', { type: 'button', class: 'btn gross ' + (arbeitFertig ? 'primaer' : ''), onclick: () => { idx++; aktivKey = null; zeichne(); } }, 'Nächste Übung')
         : h('button', { type: 'button', class: 'btn gross ' + (arbeitFertig ? 'primaer' : ''), onclick: beenden }, 'Training beenden'));
 
-    const inhalt = h('div', { class: 'studio-sess' }, kopf, allg, karte, liste, mehr, unten);
-    let x0 = 0, y0 = 0;
-    inhalt.addEventListener('touchstart', (e) => { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; }, { passive: true });
+    // Übungsliste mit Status (nur auf dem iPad sichtbar, per CSS)
+    const seitenliste = h('nav', { class: 'sess-liste', 'aria-label': 'Übungen dieses Trainings' },
+      ...plan.map((p, i) => {
+        const di = i === idx ? d : daten(i);
+        const arb = di.rows.filter((r) => r.typ === 'arbeit');
+        const fertig = arb.filter((r) => r.erledigt).length;
+        const komplett = arb.length > 0 && fertig >= arb.length;
+        return h('button', { type: 'button', class: 'sess-eintrag' + (i === idx ? ' aktiv' : '') + (komplett ? ' komplett' : ''),
+          'aria-current': i === idx ? 'true' : null, onclick: () => { idx = i; aktivKey = null; zeichne(); } },
+        h('span', { class: 'haken-klein' + (komplett ? ' voll' : ''), html: komplett ? icon('check', 18) : '' }),
+        h('span', { class: 'sess-eintrag-name' }, di.u.name),
+        h('small', { class: 'muted' }, `${fertig} / ${arb.length}`));
+      }),
+      h('button', { type: 'button', class: 'btn klein', onclick: hinzufuegen }, h('span', { html: icon('plus', 18) }), ' Übung'));
+
+    const haupt = h('div', { class: 'sess-haupt' }, allg, karte, liste, unten);
+    const inhalt = h('div', { class: 'studio-sess' }, kopf, h('div', { class: 'sess-grid' }, seitenliste, haupt));
+
+    // Wischen wechselt die Übung – nicht, wenn die Geste in Eingabefeldern, Steppern oder RIR-Leiste beginnt
+    let x0 = 0, y0 = 0, gueltig = false;
+    inhalt.addEventListener('touchstart', (e) => {
+      gueltig = e.touches.length === 1 && !(e.target.closest && e.target.closest('input, textarea, .stepper, .rir, .sess-liste, .pause-leiste'));
+      x0 = e.touches[0].clientX; y0 = e.touches[0].clientY;
+    }, { passive: true });
     inhalt.addEventListener('touchend', (e) => {
+      if (!gueltig) return;
+      gueltig = false;
       const t = e.changedTouches[0];
       const dx = t.clientX - x0, dy = t.clientY - y0;
-      if (Math.abs(dx) > 80 && Math.abs(dy) < 50) {
-        if (dx < 0 && idx < plan.length - 1) { idx++; aktivKey = null; zeichne(); window.scrollTo(0, 0); }
-        else if (dx > 0 && idx > 0) { idx--; aktivKey = null; zeichne(); window.scrollTo(0, 0); }
+      if (Math.abs(dx) > 90 && Math.abs(dy) < 40) {
+        if (dx < 0 && idx < plan.length - 1) { idx++; aktivKey = null; zeichne(); }
+        else if (dx > 0 && idx > 0) { idx--; aktivKey = null; zeichne(); }
       }
     }, { passive: true });
     S.zeige(inhalt);
+
+    // Nächsten offenen Satz mittig zeigen (nach Haken, Übungswechsel, Tippen auf einen Satz)
+    requestAnimationFrame(() => {
+      if (allg) { window.scrollTo(0, 0); return; }
+      const ziel = inhalt.querySelector('.aktiv-satz');
+      if (ziel) ziel.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      else window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
   }
 
-  if (!plan.length) { plan = []; hinzufuegen(); S.zeige(h('div', { class: 'studio-sess' }, h('div', { class: 'karte' }, h('p', null, 'Wähle die erste Übung.'),
-    h('button', { type: 'button', class: 'btn primaer gross', onclick: hinzufuegen }, 'Übung hinzufügen')))); return; }
+  if (!plan.length) {
+    plan = [];
+    hinzufuegen();
+    S.zeige(h('div', { class: 'studio-sess' }, h('div', { class: 'karte' }, h('p', null, 'Wähle die erste Übung.'),
+      h('button', { type: 'button', class: 'btn primaer gross', onclick: hinzufuegen }, 'Übung hinzufügen'),
+      h('button', { type: 'button', class: 'btn', onclick: verlassen }, 'Zurück'))));
+    return;
+  }
   // erste Übung mit offenen Arbeitssätzen
   const erste = plan.findIndex((_, i) => daten(i).rows.some((r) => r.typ === 'arbeit' && !r.erledigt));
   idx = erste >= 0 ? erste : 0;

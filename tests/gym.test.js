@@ -1,5 +1,6 @@
 import { mergeKatalog, ueberschreibung, baueHistorie, historie, aufwaermModus, planAus, zeilen, vorschlagFuer,
-  laufendesTraining, startTraining, beendeTraining, speichereSatz, zusammenfassung, trainingsText, bestwerteListe, zeitPhase, aufwaermSpec, pruefeGym, wendeGymAn } from '../gym.js';
+  laufendesTraining, startTraining, beendeTraining, speichereSatz, zusammenfassung, trainingsText, bestwerteListe, zeitPhase, aufwaermSpec, pruefeGym, wendeGymAn,
+  muskelnFuer, wochenVolumen, feedbackBereinigt, feedbackText, speichereFeedback, highlights } from '../gym.js';
 
 function fakeDb(start = {}) {
   const t = { uebungen: [], trainings: [], saetze: [], profil: [], ...start };
@@ -185,4 +186,58 @@ export default async function (t) {
   t.gleich([pr.plan.x, pr.gym.statistik_ab['bizeps-kabel'], pr.gym.startgewicht['bizeps-kabel'].kg], [1, '2026-11-29', 15], 'einstellungen.gym gemerged, plan bleibt');
   t.gleich(gdb.t.uebungen[0].notiz, 'Maschine vom 29.11. verwenden', 'Notiz als Übungs-Override');
   t.wahr(nW > 0, 'wendeGymAn zählt');
+
+  t.gruppe('Gym: Wochenvolumen je Muskelziel');
+  t.gleich(muskelnFuer({ kategorie: 'brust', muskeln: ['brust', 'trizeps'] }), ['brust', 'trizeps'], 'muskeln-Feld');
+  t.gleich(muskelnFuer({ kategorie: 'schulter' }), ['schulter-seitlich'], 'eigene Übung über Kategorie');
+  t.gleich(muskelnFuer({ kategorie: 'cardio', typ: 'cardio' }), [], 'Cardio ohne Muskeln');
+  t.gleich(muskelnFuer({ kategorie: 'beine', muskeln: ['unsinn'] }), ['quadrizeps'], 'unbekannte Muskeln -> Kategorie');
+  const KM = new Map([
+    ['sh', { id: 'sh', typ: 'isolation', kategorie: 'schulter', muskeln: ['schulter-seitlich'] }],
+    ['bp', { id: 'bp', typ: 'grund', kategorie: 'brust', muskeln: ['brust', 'trizeps'] }],
+    ['eig', { id: 'eig', typ: 'isolation', kategorie: 'arme' }],
+    ['erg', { id: 'erg', typ: 'cardio', kategorie: 'cardio', muskeln: [] }]]);
+  const VT = [{ id: 'w1', datum: '2026-11-30' }, { id: 'w0', datum: '2026-11-29' }, { id: 'w2', datum: '2026-12-06' }, { id: 'w3', datum: '2026-12-07' }];
+  const VS = [
+    sz('v1', 'w1', 'sh', 'arbeit', 1, 10, 12), sz('v2', 'w1', 'sh', 'arbeit', 2, 10, 12), sz('v3', 'w1', 'sh', 'aufwaermen', 1, 5, 12),
+    sz('v4', 'w1', 'bp', 'arbeit', 1, 50, 10), sz('v5', 'w1', 'bp', 'arbeit', 2, 50, 10), sz('v6', 'w1', 'eig', 'arbeit', 1, 10, 10),
+    sz('v7', 'w0', 'sh', 'arbeit', 1, 10, 12), sz('v8', 'w3', 'sh', 'arbeit', 1, 10, 12), sz('v9', 'w2', 'erg', 'arbeit', 1, null, 20),
+    { ...sz('v10', 'w1', 'sh', 'arbeit', 4, 10, 12), geloescht: true }];
+  const VV = { a: { uebungen: [{ id: 'sh', saetze: 4 }, { id: 'bp', saetze: 3 }] } };
+  const wv = wochenVolumen({ saetze: VS, trainings: VT, katalogMap: KM, vorlagen: VV, heute: '2026-12-02' });
+  const g = (id) => wv.find((x) => x.id === id);
+  t.gleich(g('schulter-seitlich').ist, 2, 'Woche Mo-So: Aufwärmen, gelöscht, Vorwoche (Sonntag) und Folgewoche zählen nicht');
+  t.gleich([g('schulter-seitlich').soll, g('schulter-seitlich').quelle], [4, 'plan'], 'Soll aus Plan');
+  t.gleich([g('brust').ist, g('trizeps').ist], [2, 1], 'Primär volle Sätze, Sekundär 0,5');
+  t.gleich(g('trizeps').soll, 1.5, 'Sekundär im Soll 0,5 je Satz');
+  t.gleich(g('bizeps').ist, 1, 'eigene Übung ohne muskeln über Kategorie');
+  t.gleich(g('bizeps').quelle, 'richtwert', 'ohne Plan: Richtwert 10');
+  t.wahr(!g('waden') && !g('lat'), 'Muskeln ohne Ist und Plan fehlen');
+  t.gleich(wochenVolumen({ saetze: VS, trainings: VT, katalogMap: KM, vorlagen: VV, heute: '2026-11-29' }).find((x) => x.id === 'schulter-seitlich').ist, 1, 'Sonntag gehört zur Woche davor');
+
+  t.gruppe('Gym: Feedback');
+  t.gleich(feedbackBereinigt({ pump: 'gut', gelenke: 'kaputt', kater: 'leicht', x: 1 }), { pump: 'gut', kater: 'leicht' }, 'nur gültige Werte');
+  t.gleich(feedbackText({ pump: 'gut', gelenke: 'zwickt', kater: 'stark' }), 'Feedback: Pump gut, Gelenke zwickt, Muskelkater vom letzten Mal stark', 'Text');
+  t.gleich(feedbackText({}), '', 'leer');
+  const fdb = fakeDb({ trainings: [{ id: 'tf', datum: '2026-11-29', art: 'kraft', extra: { plan: [{ uebung_id: 'a', saetze: 3 }], readiness: 'gelb' } }] });
+  const trf = fdb.t.trainings[0];
+  await speichereFeedback(fdb, trf, { pump: 'stark' });
+  t.gleich(fdb.t.trainings[0].extra, { plan: [{ uebung_id: 'a', saetze: 3 }], readiness: 'gelb', feedback: { pump: 'stark' } }, 'extra gemerged, plan bleibt');
+  await speichereFeedback(fdb, trf, { pump: 'stark', kater: 'keiner' });
+  t.gleich(fdb.t.trainings[0].extra.feedback, { pump: 'stark', kater: 'keiner' }, 'zweiter Tap ergänzt');
+  await speichereFeedback(fdb, trf, {});
+  t.wahr(!('feedback' in fdb.t.trainings[0].extra) && fdb.t.trainings[0].extra.plan.length === 1, 'leer entfernt nur feedback');
+  const zt = { minuten: 50, anzahlSaetze: 6, volumen: 1000, bestwerte: [], uebungen: [] };
+  t.wahr(trainingsText({ datum: '2026-11-29', titel: 'X', extra: { feedback: { pump: 'gut' } } }, zt).endsWith('Feedback: Pump gut'), 'Feedback im Text');
+  t.wahr(!trainingsText({ datum: '2026-11-29', titel: 'X' }, zt).includes('Feedback'), 'ohne Feedback keine Zeile');
+
+  t.gruppe('Gym: Highlights');
+  const U = (n, h, l) => ({ name: n, uebung: { typ: 'grund' }, heute: h, letzte: l });
+  const hz = highlights({
+    bestwerte: [{ name: 'A', e1rm: 110, vorher: 100 }, { name: 'B', e1rm: 70, vorher: 50 }, { name: 'C', e1rm: 60, vorher: null }, { name: 'D', e1rm: 90, vorher: 89 }],
+    uebungen: [] });
+  t.gleich(hz.map((x) => x.name), ['B', 'A', 'D'], 'max. 3, größter relativer Sprung zuerst, Erstwerte zuletzt');
+  const hz2 = highlights({ bestwerte: [], uebungen: [U('E', { topGewicht: 50, topWdh: 10 }, { topGewicht: 47.5, topWdh: 12 }), U('F', { topGewicht: 20, topWdh: 12 }, { topGewicht: 20, topWdh: 10 }), U('G', { topGewicht: 20, topWdh: 8 }, { topGewicht: 20, topWdh: 10 })] });
+  t.gleich(hz2.map((x) => x.name), ['E', 'F'], 'Steigerungen statt Bestwerte, Rückgang nicht');
+  t.gleich(highlights({ bestwerte: [], uebungen: [] }), [], 'keine Highlights');
 }

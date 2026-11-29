@@ -538,7 +538,8 @@
       "auszeitcard": false,
       "anreise": "Zu Fuß aus dem Ort",
       "url": "https://www.bodensee.de/service/weihnachtsmarkt-bodensee/weihnachtsmarkt-bad-wurzach",
-      "zu_pruefen": true
+      "zu_pruefen": true,
+      "bestaetigt": false
     },
     {
       "id": "leutkircher-weihnachtsmarkt-2026",
@@ -552,7 +553,8 @@
       "auszeitcard": false,
       "anreise": "Direkte Busverbindung ab Bad Wurzach, Fahrplan prüfen",
       "url": "https://www.festivalsindeutschland.de/festival/leutkircher-weihnachtsmarkt",
-      "zu_pruefen": false
+      "zu_pruefen": false,
+      "bestaetigt": true
     },
     {
       "id": "ravensburger-christkindlesmarkt-2026",
@@ -566,7 +568,8 @@
       "auszeitcard": false,
       "anreise": "Bus über Bad Waldsee, Fahrplan prüfen",
       "url": "https://www.regioactive.de/markt/ravensburger-christkindlesmarkt-2026-ravensburg-innenstadt-2026-11-27-LgVXv0SRgh",
-      "zu_pruefen": true
+      "zu_pruefen": true,
+      "bestaetigt": false
     },
     {
       "id": "wangener-weihnachtsmarkt-2026",
@@ -580,7 +583,8 @@
       "auszeitcard": false,
       "anreise": "Bahn/Bus über Ravensburg, Fahrplan prüfen",
       "url": "https://www.festivalsindeutschland.de/festival/wangener-weihnachtsmarkt",
-      "zu_pruefen": true
+      "zu_pruefen": true,
+      "bestaetigt": false
     }
   ],
   "empfehlungen": [
@@ -588,49 +592,88 @@
       "wann": "ruhetag",
       "titel": "Therme an Ruhetagen (AusZeit Card)",
       "text": "Die feelMOOR Therme und das Hallenbad Bad Wurzach stehen auf der AusZeit-Card-Partnerliste. Für Regeneration am Ruhetag: Gratis-Umfang vorher an der Rezeption klären, Erlebnis-Nutzungstag ist pro Übernachtung einmal verfügbar.",
-      "orte": ["feelmoor-therme-bad-wurzach", "hallenbad-bad-wurzach"]
+      "orte": [
+        "feelmoor-therme-bad-wurzach",
+        "hallenbad-bad-wurzach"
+      ]
     },
     {
       "wann": "ruhetag",
       "titel": "Moor-Spaziergang im Wurzacher Ried",
       "text": "Am Vormittag die Bohlenwege und den Torflehrpfad gehen, das ist ruhig und flach. Das Naturerlebnis MOOR EXTREM liegt an derselben Adresse und steht auf der AusZeit-Card-Partnerliste. Winteröffnungszeiten vorab erfragen.",
-      "orte": ["wurzacher-ried-naturschutzzentrum", "moor-extrem-bad-wurzach"]
+      "orte": [
+        "wurzacher-ried-naturschutzzentrum",
+        "moor-extrem-bad-wurzach"
+      ]
     },
     {
       "wann": "regen",
       "titel": "Museen bei Regen (AusZeit Card)",
       "text": "Kostenfreie Partner in der Nähe: Erwin Hymer Museum Bad Waldsee, Museum im Bock Leutkirch, Stadtmuseum Bad Saulgau. Das Torfmuseum Zeil ist kein Partner, Eintritt dort nicht bestätigt. Öffnungszeiten im Winter vorab prüfen.",
-      "orte": ["erwin-hymer-museum-bad-waldsee", "museum-im-bock-leutkirch", "stadtmuseum-bad-saulgau", "torfmuseum-zeil"]
+      "orte": [
+        "erwin-hymer-museum-bad-waldsee",
+        "museum-im-bock-leutkirch",
+        "stadtmuseum-bad-saulgau",
+        "torfmuseum-zeil"
+      ]
     },
     {
       "wann": "wochenende",
-      "titel": "Leutkirch: Markt und Museum am Samstag",
+      "titel": "Leutkirch: Markt und Museum am Wochenende",
       "text": "Der Leutkircher Weihnachtsmarkt läuft 26. bis 29.11. und ist kostenfrei. Dazu das Museum im Bock als Partner der AusZeit Card. Ob die Anreise ab Bad Wurzach im kostenlosen Nahverkehr liegt, ist nicht bestätigt; Fahrplan und Gültigkeit vorher klären.",
-      "orte": ["leutkirch-altstadt", "museum-im-bock-leutkirch"]
+      "orte": [
+        "leutkirch-altstadt",
+        "museum-im-bock-leutkirch"
+      ],
+      "wochentage": [
+        6,
+        0
+      ],
+      "gueltig_bis": "2026-11-29"
     },
     {
       "wann": "wochenende",
       "titel": "Wangen: Altstadt und Stadtrundgang",
       "text": "Die Wangener Altstadt ist frei. Der Rundgang „Städtle“ ist AusZeit-Card-Partnerangebot; Kosten dort nicht angegeben. Die Altstadt passt zu den Adventssamstagen. Die Anreise dauert über eine Stunde, Fahrplan vorher prüfen; Gültigkeit des kostenlosen Nahverkehrs für Bad Wurzach nicht bestätigt.",
-      "orte": ["wangen-altstadt", "staedtische-galerie-wangen"]
+      "orte": [
+        "wangen-altstadt",
+        "staedtische-galerie-wangen"
+      ],
+      "wochentage": [
+        6
+      ],
+      "gueltig_bis": "2026-12-19"
     },
     {
       "wann": "wochenende",
       "titel": "Christkindlesmarkt in Ravensburg",
       "text": "Der Ravensburger Christkindlesmarkt läuft bis 23.12. und ist abends schön beleuchtet. Ravensburg hat mehrere AusZeit-Card-Partner (Stadtführungen, Eissporthalle). Ob die Busfahrt ab Bad Wurzach im kostenlosen Nahverkehr liegt, ist nicht bestätigt.",
-      "orte": ["ravensburg-altstadt", "eissporthalle-ravensburg"]
+      "orte": [
+        "ravensburg-altstadt",
+        "eissporthalle-ravensburg"
+      ],
+      "wochentage": [
+        6,
+        0
+      ],
+      "gueltig_bis": "2026-12-23"
     },
     {
       "wann": "abend",
       "titel": "Therme am Abend",
       "text": "Die Waldsee-Therme hat laut Flyer 2026 einen Abendtarif ab 18:30 Uhr. Sie ist AusZeit-Card-Partner; ob der Eintritt frei ist, steht nicht dort. Nach dem Krafttraining ist das eine gute Erholung. Kombination mit dem Stadtsee am selben Tag möglich.",
-      "orte": ["waldsee-therme", "bad-waldsee-stadt"]
+      "orte": [
+        "waldsee-therme",
+        "bad-waldsee-stadt"
+      ]
     },
     {
       "wann": "sonne",
       "titel": "Stadtsee in Bad Waldsee",
       "text": "Eine Runde um den Stadtsee ist bei Sonne eine ruhige Gehstrecke ohne Eintritt. Die Anreise mit dem R80 ist direkt von Bad Wurzach.",
-      "orte": ["bad-waldsee-stadt"]
+      "orte": [
+        "bad-waldsee-stadt"
+      ]
     }
   ]
 }

@@ -17,6 +17,12 @@ const sdev = (a) => {
 };
 const num = (v) => { const n = calc.zahl(v); return n == null ? null : n; };
 
+/** extra-Objekt einer Zeile (jsonb) – tolerant gegen null, Text und Arrays */
+export function extraObj(zeile) {
+  const e = zeile?.extra;
+  return e && typeof e === 'object' && !Array.isArray(e) ? e : null;
+}
+
 // ---------------------------------------------------------------- Zeitraum
 /** Alle Tage von von bis bis (einschließlich) */
 export function datenListe(von, bis) {
@@ -39,6 +45,30 @@ export function zeitraum(profil, heute, modus = 'kur') {
   }
   const von = calc.addTage(heute, -6);
   return { modus: '7', von, bis: heute, tage: datenListe(von, heute), kurStart, kurTage };
+}
+
+export const GESAMT_AB_TAG = 8;           // Kur-Gesamtachse (alle Kurtage) erst ab Kurtag 8
+export const ACHSE_MIN_TAGE = 5;          // kürzeste Diagrammachse im Kurmodus
+
+/** Kurtag 1.. (Anzahl Tage seit Kurstart inklusive heute), 0 vor Kurstart */
+function kurTagNr(zr, heute) { return Math.max(0, calc.tageZwischen(zr.von, heute) + 1); }
+
+/** Gesamtachse (alle Kurtage) ist erst ab Kurtag 8 sinnvoll */
+export function gesamtAchseMoeglich(zr, heute) {
+  return zr.modus === 'kur' && kurTagNr(zr, heute) >= GESAMT_AB_TAG;
+}
+
+/**
+ * Tage der Diagramm-X-Achse. Kurmodus: nur bis heute + 1 Tag (mindestens ACHSE_MIN_TAGE, höchstens Kurende),
+ * damit wenige Datenpunkte nicht in 21 Tagen verschwinden. gesamt = true (ab Kurtag 8) zeigt alle Kurtage.
+ */
+export function achsenTage(zr, heute, gesamt = false) {
+  if (zr.modus !== 'kur' || (gesamt && gesamtAchseMoeglich(zr, heute))) return zr.tage;
+  const ziel = calc.addTage(heute, 1);
+  const mind = calc.addTage(zr.von, ACHSE_MIN_TAGE - 1);
+  let bis = ziel > mind ? ziel : mind;
+  if (bis > zr.bis) bis = zr.bis;
+  return datenListe(zr.von, bis);
 }
 
 // ---------------------------------------------------------------- Gruppieren / Baseline
@@ -131,6 +161,7 @@ export function baueTage(roh, datumListe, heute) {
       hrv: num(t?.hrv_ms), ruhepuls: num(t?.ruhepuls), atem: num(t?.atemfrequenz),
       hrvBasis: zukunft ? null : baseline(tw, datum, 'hrv_ms'), ruheBasis: zukunft ? null : baseline(tw, datum, 'ruhepuls'),
       stimmung: t?.stimmung_1_5 ?? null, energie: t?.energie_1_5 ?? null, hunger: t?.hunger_1_5 ?? null, notiz: t?.notiz || null,
+      muskelkater: extraObj(t)?.muskelkater ?? null,
       gewicht: messTag?.gewicht ?? null, kfa: kfaBy.get(datum)?.kfa ?? null, messung: messTag,
       ziele, kcalZiel, proteinZiel, schritteZiel, anteil, erreicht, anzahl, readiness,
       mahlzeiten: mz, trainings: tr, termine: terBy.get(datum) || [], checks: (chBy.get(datum) || []).length,
@@ -371,4 +402,104 @@ export function meilensteinTage(ms) {
   const m = new Map();
   for (const x of ms) m.set(x.datum, (m.get(x.datum) || 0) + 1);
   return m;
+}
+
+// ---------------------------------------------------------------- Umfänge (messungen, bedingung 'umfang')
+export const UMFANG_KEYS = ['schulter', 'brust', 'taille', 'arm'];
+export const UMFANG_NAMEN = { schulter: 'Schulter', brust: 'Brust', taille: 'Taille', arm: 'Arm' };
+const rund2 = (n) => Math.round(n * 100) / 100;
+
+/**
+ * Umfangs-Messungen -> [{datum, schulter, brust, taille, arm}] aufsteigend, ein Eintrag pro Tag
+ * (mehrere Zeilen am Tag werden zusammengeführt, die spätere gewinnt je Feld). Zeilen ohne Zahlen fallen weg.
+ */
+export function umfangReihe(messungen = []) {
+  const proTag = new Map();
+  const zeilen = (messungen || []).filter((m) => m && !m.geloescht && m.datum && m.bedingung === 'umfang')
+    .sort((a, b) => `${a.datum} ${a.zeit || ''}`.localeCompare(`${b.datum} ${b.zeit || ''}`));
+  for (const m of zeilen) {
+    const u = extraObj(m)?.umfaenge;
+    if (!u || typeof u !== 'object') continue;
+    const e = proTag.get(m.datum) || { datum: m.datum };
+    for (const k of UMFANG_KEYS) { const v = num(u[k]); if (v != null && v > 0) e[k] = v; }
+    proTag.set(m.datum, e);
+  }
+  return [...proTag.values()].filter((e) => UMFANG_KEYS.some((k) => e[k] != null)).sort((a, b) => a.datum.localeCompare(b.datum));
+}
+
+/**
+ * Kennzahlen: je Maß erster vs. letzter Messtag mit Wert und Schulter/Taille-Verhältnis (größer = breiter wirkend).
+ * -> null ohne Daten; sonst { werte:[{key,name,von,bis,vonDatum,bisDatum,diff}], verhaeltnis:{von,bis,diff}|null, tage }
+ * diff = null, wenn nur ein Messtag existiert.
+ */
+export function umfangKennzahlen(reihe = []) {
+  if (!reihe.length) return null;
+  const werte = [];
+  for (const key of UMFANG_KEYS) {
+    const l = reihe.filter((e) => e[key] != null);
+    if (!l.length) continue;
+    const a = l[0], b = l[l.length - 1];
+    werte.push({ key, name: UMFANG_NAMEN[key], von: a[key], bis: b[key], vonDatum: a.datum, bisDatum: b.datum,
+      diff: l.length > 1 ? rund2(b[key] - a[key]) : null });
+  }
+  const sw = reihe.filter((e) => e.schulter != null && e.taille != null);
+  let verhaeltnis = null;
+  if (sw.length) {
+    const a = sw[0], b = sw[sw.length - 1];
+    const von = rund2(a.schulter / a.taille), bis = rund2(b.schulter / b.taille);
+    verhaeltnis = { von, bis, diff: sw.length > 1 ? rund2(bis - von) : null };
+  }
+  return { werte, verhaeltnis, tage: reihe.length };
+}
+
+// ---------------------------------------------------------------- Anzeige-Texte (nur anzeigen, keine Deutung)
+const FEEDBACK_NAMEN = { pump: 'Pump', gelenke: 'Gelenke', muskelkater: 'Muskelkater', kater: 'Muskelkater' };
+
+function wertText(v) {
+  if (v == null || v === '') return null;
+  if (typeof v === 'number') return String(v).replace('.', ',');
+  if (typeof v === 'boolean') return v ? 'ja' : 'nein';
+  if (Array.isArray(v)) return v.map(wertText).filter(Boolean).join(', ') || null;
+  if (typeof v === 'object') {
+    const t = Object.entries(v).map(([k, x]) => { const w = wertText(x); return w == null ? null : `${k[0].toUpperCase()}${k.slice(1)} ${w}`; }).filter(Boolean);
+    return t.length ? t.join(', ') : null;
+  }
+  return String(v);
+}
+
+/** tageswerte.extra.muskelkater (Zahl, Text oder Objekt je Muskelgruppe) -> Text oder null */
+export function muskelkaterText(v) { return wertText(v); }
+
+/** trainings.extra.feedback {pump, gelenke, muskelkater} -> "Pump 4 · Gelenke 2" oder null */
+export function feedbackText(fb) {
+  if (fb == null || typeof fb !== 'object' || Array.isArray(fb)) return wertText(fb);
+  const teile = [];
+  for (const k of ['pump', 'gelenke', 'muskelkater', 'kater']) { const w = wertText(fb[k]); if (w != null) teile.push(`${FEEDBACK_NAMEN[k]} ${w}`); }
+  for (const [k, v] of Object.entries(fb)) { if (FEEDBACK_NAMEN[k]) continue; const w = wertText(v); if (w != null) teile.push(`${k[0].toUpperCase()}${k.slice(1)} ${w}`); }
+  return teile.length ? teile.join(' · ') : null;
+}
+
+// ---------------------------------------------------------------- Bedingungen der Checklisten (lesbar)
+const nf = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+
+/** Interner Bedingungsschlüssel (checklisten.json "wenn") -> lesbarer Text; unbekannte Schlüssel werden nie roh angezeigt */
+export function bedingungText(wenn) {
+  if (!wenn) return '';
+  const w = String(wenn).trim();
+  let m = w.match(/^kein_termin_vor_(\d{1,2}):(\d{2})$/);
+  if (m) return `nur ohne Termin vor ${Number(m[1])}:${m[2]}`;
+  if (w === 'protein_unter_plan') return 'nur wenn das Protein unter Plan liegt';
+  if (w === 'keine_aerztliche_sperre') return 'nur ohne ärztliche Sperre';
+  m = w.match(/^steps\s*(<|<=|>|>=)\s*ziel(?:\s*\*\s*([\d.]+))?$/);
+  if (m) {
+    const anteil = m[2] ? Math.round(Number(m[2]) * 100) : 100;
+    const ziel = anteil === 100 ? 'dem Schritteziel' : `${anteil} % des Schritteziels`;
+    return { '<': `nur unter ${ziel}`, '<=': `nur bis ${ziel}`, '>': `nur über ${ziel}`, '>=': `nur ab ${ziel}` }[m[1]];
+  }
+  m = w.match(/^steps\s*(<|<=|>|>=)\s*(\d+)$/);
+  if (m) {
+    const n = nf(Number(m[2]));
+    return { '<': `nur unter ${n} Schritten`, '<=': `nur bis ${n} Schritte`, '>': `nur über ${n} Schritten`, '>=': `nur ab ${n} Schritten` }[m[1]];
+  }
+  return 'nur unter einer Bedingung';
 }

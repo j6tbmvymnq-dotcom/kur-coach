@@ -18,11 +18,15 @@ async function umschalten(d, slot, punkt, erledigt) {
   else await db.put('checklisten_status', { datum: d.datum, punkt_id: punkt.id, slot, erledigt_at: new Date().toISOString() });
 }
 
-function mini(label, ist, ziel, farbe, einheit = '') {
-  const p = ziel ? Math.min(100, Math.round((ist / ziel) * 100)) : 0;
-  return h('div', { class: 'mini' },
-    h('div', { class: 'mini-zeile' }, h('span', null, label), h('span', { class: 'muted' }, `${zf(ist)}${ziel ? ' / ' + zf(ziel) : ''}${einheit}`)),
-    h('div', { class: 'balken' }, h('div', { class: 'balken-fuell', style: `width:${p}%;background:${farbe}` })));
+/** Eine Textzeile statt Karte: "672 kcal übrig, 93/184 g Protein" */
+function standZeile(d) {
+  const teile = [];
+  const z = d.ziele.kcal;
+  if (z != null) { const rest = Math.round(z - d.summe.kcal); teile.push(rest >= 0 ? `${zf(rest)} kcal übrig` : `${zf(-rest)} kcal drüber`); }
+  else teile.push(`${zf(d.summe.kcal)} kcal`);
+  const pz = d.ziele.makros?.protein;
+  teile.push(pz ? `${zf(d.summe.protein)}/${zf(pz)} g Protein` : `${zf(d.summe.protein)} g Protein`);
+  return teile.join(', ');
 }
 
 export async function render(el, params = {}) {
@@ -30,9 +34,9 @@ export async function render(el, params = {}) {
   const slot = calc.istSlot(params.slot) ? params.slot : calc.slotNachUhrzeit(new Date());
   const [punkte, status] = await Promise.all([punkteFuerSlot(slot, d), db.byDatum('checklisten_status', d.datum)]);
   const erledigtSet = new Set(status.map((s) => s.punkt_id));
-  const offen = punkte.filter((p) => !erledigtSet.has(p.id));
-  const fertig = punkte.filter((p) => erledigtSet.has(p.id));
-  const alleFertig = punkte.length > 0 && offen.length === 0;
+  // Reihenfolge fix: Abhaken verschiebt nichts, Erledigtes wird nur abgedunkelt
+  const fertigAnz = punkte.filter((p) => erledigtSet.has(p.id)).length;
+  const alleFertig = punkte.length > 0 && fertigAnz === punkte.length;
 
   const kachel = (p) => {
     const erl = erledigtSet.has(p.id);
@@ -52,21 +56,17 @@ export async function render(el, params = {}) {
   el.append(h('div', { class: 'seite checkseite' },
     h('div', { class: 'check-kopf' },
       h('h1', { class: 'titel gross' }, calc.SLOT_NAMEN[slot]),
-      h('div', { class: 'fortschritt', 'aria-label': 'Fortschritt' }, `${fertig.length}/${punkte.length}`)),
+      h('div', { class: 'fortschritt', 'aria-label': 'Fortschritt' }, `${fertigAnz}/${punkte.length}`)),
     h('div', { class: 'chips scroll', role: 'tablist', 'aria-label': 'Tageszeit' },
       slotStarts.map((s) => h('a', {
         href: `#/checkliste/${s}`, role: 'tab', 'aria-selected': String(s === slot), class: 'chip' + (s === slot ? ' aktiv' : ''),
       }, calc.SLOT_NAMEN[s]))),
-    punkte.length ? h('ul', { class: 'punkte' }, offen.map(kachel), fertig.map(kachel))
+    punkte.length ? h('ul', { class: 'punkte' }, punkte.map(kachel))
       : h('p', { class: 'leer' }, 'Für diese Tageszeit gibt es gerade keine Punkte.'),
     alleFertig ? h('div', { class: 'fertig-box' },
       h('span', { class: 'fertig-haken', html: icon('check', 26) }),
       h('div', null, h('strong', null, 'Fertig'), h('p', { class: 'muted' }, 'Alles erledigt für diese Tageszeit.')),
       h('a', { href: '#/heute', class: 'btn primaer' }, 'Zur Übersicht')) : null,
-    h('div', { class: 'karte tagesstand' },
-      h('h2', { class: 'klein-titel' }, 'Tagesstand'),
-      mini('Kalorien', d.summe.kcal, d.ziele.kcal, 'var(--orange)', ' kcal'),
-      mini('Protein', d.summe.protein, d.ziele.makros?.protein, 'var(--accent)', ' g'),
-      mini('Schritte', d.tag.schritte || 0, d.ziele.schritte, 'var(--blau)')),
+    h('p', { class: 'muted tagesstand-zeile' }, standZeile(d)),
   ));
 }

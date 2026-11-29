@@ -1,4 +1,4 @@
-// Backend: Nerd-Infos (Sync, Health-Empfang, Berechnung, Belege, Kurzbefehl, Daten). Erreichbar nur über Einstellungen.
+// "Daten & Sync" (Route #/backend, früher Backend): Sync und Backup oben, Details (Health, Studien, Supplements, Kurzbefehl) eingeklappt darunter.
 import * as db from '../db.js';
 import * as calc from '../calc.js';
 import { icon } from './icons.js';
@@ -77,8 +77,11 @@ function syncSektion() {
       toast(r?.fehler ? `Sync-Fehler: ${r.fehler}` : `Synchronisiert (${r?.gesendet ?? 0} gesendet, ${r?.geholt ?? 0} geholt)`);
     } catch (e) { toast('Sync fehlgeschlagen: ' + fehlerText(e)); }
   };
+  const rueck = h('p', { class: 'rueck muted', role: 'status', 'aria-live': 'polite' });
+  const syncenMitRueck = async () => { rueck.textContent = 'Synchronisiere ...'; await syncen(); rueck.textContent = ''; };
   sek.inhalt.append(werte,
-    h('button', { type: 'button', class: 'btn', onclick: syncen }, h('span', { html: icon('sync', 20) }), ' Jetzt synchronisieren'));
+    h('button', { type: 'button', class: 'btn', onclick: syncenMitRueck }, h('span', { html: icon('sync', 20) }), ' Jetzt synchronisieren'), rueck);
+  sek.el.open = true;
   return sek.el;
 }
 
@@ -247,7 +250,7 @@ function zeitenSektion(profil) {
     await einstellungenSpeichern({ slot_zeiten: z });
     toast('Zeiten gespeichert');
   };
-  return sektion('Checklisten-Zeiten & Kurzbefehl-URLs', '',
+  return sektion('Checklisten-Zeiten und Kurzbefehl-URLs', '',
     h('p', { class: 'muted' }, 'Die Zeiten steuern die Anzeige. Die Kurzbefehl-Automation selbst stellst du in der Kurzbefehle-App ein und trägst dort die URL ein.'),
     h('ul', { class: 'slot-liste' }, zeilen),
     h('button', { type: 'button', class: 'btn primaer', onclick: speichern }, 'Zeiten speichern')).el;
@@ -255,6 +258,8 @@ function zeitenSektion(profil) {
 
 // ---------------------------------------------------------------- i) Daten
 function datenSektion() {
+  const rueck = h('p', { class: 'rueck', role: 'status', 'aria-live': 'polite' });
+  const meld = (text, fehler = false) => { rueck.textContent = text; rueck.classList.toggle('fehler', fehler); toast(text); };
   const dateiName = () => `kur-coach-backup-${calc.isoDatum()}.json`;
   const backupBlob = async () => new Blob([JSON.stringify(await db.exportAlles(), null, 2)], { type: 'application/json' });
   const exportieren = async () => {
@@ -263,15 +268,16 @@ function datenSektion() {
       const a = h('a', { href: url, download: dateiName() });
       document.body.append(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 10000);
-      toast('Backup exportiert');
-    } catch (e) { toast('Export fehlgeschlagen: ' + fehlerText(e)); }
+      meld(`Backup exportiert: ${dateiName()}`);
+    } catch (e) { meld('Export fehlgeschlagen: ' + fehlerText(e), true); }
   };
   const teilen = async () => {
     try {
       const file = new File([await backupBlob()], dateiName(), { type: 'application/json' });
-      if (navigator.canShare && !navigator.canShare({ files: [file] })) { toast('Teilen wird hier nicht unterstützt – bitte Export nutzen.'); return; }
+      if (navigator.canShare && !navigator.canShare({ files: [file] })) { meld('Teilen wird hier nicht unterstützt – bitte Export nutzen.', true); return; }
       await navigator.share({ files: [file], title: 'Kur-Coach Backup' });
-    } catch (e) { if (e?.name !== 'AbortError') toast('Teilen fehlgeschlagen: ' + fehlerText(e)); }
+      meld('Backup geteilt.');
+    } catch (e) { if (e?.name !== 'AbortError') meld('Teilen fehlgeschlagen: ' + fehlerText(e), true); }
   };
   const datei = h('input', { type: 'file', accept: 'application/json,.json', hidden: true });
   datei.addEventListener('change', async () => {
@@ -279,24 +285,26 @@ function datenSektion() {
     datei.value = '';
     if (!f) return;
     let obj;
-    try { obj = JSON.parse(await f.text()); } catch { toast('Die Datei ist kein gültiges Backup (JSON).'); return; }
-    if (!obj?.tabellen) { toast('Die Datei enthält kein Kur-Coach-Backup.'); return; }
+    try { obj = JSON.parse(await f.text()); } catch { meld('Die Datei ist kein gültiges Backup (JSON).', true); return; }
+    if (!obj?.tabellen) { meld('Die Datei enthält kein Kur-Coach-Backup.', true); return; }
     if (!(await bestaetigen('Backup importieren', 'Die Daten aus der Datei werden eingespielt. Bei Konflikten gewinnt der neuere Eintrag.', 'Importieren'))) return;
-    try { await db.importBackup(obj); toast('Backup importiert'); } catch (e) { toast('Import fehlgeschlagen: ' + fehlerText(e)); }
+    try { await db.importBackup(obj); meld(`Backup importiert: ${f.name}`); } catch (e) { meld('Import fehlgeschlagen: ' + fehlerText(e), true); }
   });
   const loeschen = async () => {
     if (!(await bestaetigen('Lokale Daten löschen', 'Alle Daten auf diesem Gerät werden gelöscht. Nicht synchronisierte Änderungen gehen verloren. Das lässt sich nicht rückgängig machen.', 'Alles löschen'))) return;
     try { await db.lokalLeeren(); } catch (e) { toast(fehlerText(e)); return; }
     location.reload();
   };
-  return sektion('Daten', `v${APP_VERSION}`,
+  const sek = sektion('Backup & Daten', `v${APP_VERSION}`,
     h('div', { class: 'aktionen' },
       h('button', { type: 'button', class: 'btn', onclick: exportieren }, h('span', { html: icon('download', 20) }), ' Backup exportieren'),
       navigator.share ? h('button', { type: 'button', class: 'btn', onclick: teilen }, h('span', { html: icon('share', 20) }), ' Backup teilen') : null,
       h('button', { type: 'button', class: 'btn', onclick: () => datei.click() }, h('span', { html: icon('upload', 20) }), ' Backup importieren'),
       h('button', { type: 'button', class: 'btn gefahr', onclick: loeschen }, h('span', { html: icon('trash', 20) }), ' Lokale Daten löschen')),
-    datei,
-    h('p', { class: 'muted version' }, `Kur-Coach Version ${APP_VERSION}`)).el;
+    rueck, datei,
+    h('p', { class: 'muted version' }, `Kur-Coach Version ${APP_VERSION}`));
+  sek.el.open = true;
+  return sek.el;
 }
 
 export async function render(el) {
@@ -304,9 +312,11 @@ export async function render(el) {
   const [health, waage] = await Promise.all([healthSektion(), waageSektion()]);
   el.append(h('div', { class: 'seite backend' },
     h('div', { class: 'kopf-zurueck' },
-      h('a', { href: '#/einstellungen', class: 'icon-btn', 'aria-label': 'Zurück zu Einstellungen', html: icon('left', 24) }),
-      h('h1', { class: 'titel' }, 'Backend')),
-    h('div', { class: 'sek-liste' },
-      syncSektion(), health, waage, berechnungSektion(d), belegeSektion(d, ev), supplementSektion(ev),
-      watchSektion(), zeitenSektion(d.profil), datenSektion())));
+      h('a', { href: '#/einstellungen', class: 'icon-btn', 'aria-label': 'Zurück zu Mehr', html: icon('left', 24) }),
+      h('h1', { class: 'titel' }, 'Daten & Sync')),
+    h('div', { class: 'daten-spalten' },
+      h('div', { class: 'sek-liste' }, syncSektion(), datenSektion()),
+      h('div', { class: 'sek-liste' },
+        h('h2', { class: 'klein-titel sek-gruppe' }, 'Weitere Details'),
+        belegeSektion(d, ev), supplementSektion(ev), health, waage, berechnungSektion(d), zeitenSektion(d.profil), watchSektion()))));
 }

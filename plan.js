@@ -69,6 +69,7 @@ export function trainingsExport({ profil = {}, trainings = [], saetze = [], tage
       const best = Math.max(0, ...liste.map((s) => (s.gewicht && s.wdh ? calc.e1rm(s.gewicht, s.wdh) : 0)));
       zeilen.push(`- ${name(uid)}: ${teile.join(', ')}${best ? ` | e1RM ${zf(best)}` : ''}`);
     }
+    if (t.extra?.feedback) zeilen.push('  ' + gym.feedbackText(t.extra.feedback));
     if (t.notiz) zeilen.push(`  Notiz: ${t.notiz}`);
   }
 

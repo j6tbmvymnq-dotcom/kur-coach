@@ -218,7 +218,7 @@ export function chart(opt) {
     sel.setAttribute('visibility', 'visible');
     const t = opt.tafel ? opt.tafel(i) : null;
     tafel.classList.remove('muted');
-    tafel.replaceChildren(h('strong', null, t?.titel || opt.datums[i]), t?.text ? h('span', null, t.text) : null);
+    tafel.replaceChildren(...[h('strong', null, t?.titel || opt.datums[i]), t?.text ? h('span', null, t.text) : null].filter(Boolean));
     // Tafel über dem Finger: Mitte auf die Auswahl, an den Rändern geklemmt
     const bw = wrap.clientWidth, tw = tafel.offsetWidth;
     const mitte = (x / W) * svg.getBoundingClientRect().width;

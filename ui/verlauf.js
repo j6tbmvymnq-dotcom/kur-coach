@@ -11,7 +11,7 @@ import { sheet } from './sheet.js';
 import { chart, miniRingSvg, ringSvg, sternSvg, schoeneGrenzen, FARBEN } from './charts.js';
 
 // Zustand überlebt das automatische Neuzeichnen nach Datenänderungen
-const S = { modus: 'kur', gewaehlt: null, uebung: null, bewegung: 'schritte' };
+const S = { modus: 'kur', gewaehlt: null, uebung: null, bewegung: 'schritte', thema: null };   // modus: 'kur' (bis heute), '7', 'gesamt' (ab Kurtag 8)
 let charts = [];          // Chart-Controller der aktuellen Ansicht
 let CTX = null;
 let sheetBody = null;     // Inhalt des offenen Tagesdetail-Sheets (iPhone)
@@ -33,6 +33,7 @@ const wt = (iso) => WT.format(new Date(`${iso}T12:00:00`)).replace('.', '');
 const dk = (iso) => `${iso.slice(8, 10)}.${iso.slice(5, 7)}.`;
 const dkw = (iso) => `${wt(iso)} ${dk(iso)}`;
 const vz = (n, f = zf) => (n == null ? '–' : `${n > 0 ? '+' : n < 0 ? '−' : ''}${f(Math.abs(n))}`);
+const zf2 = (n) => (n == null || !isFinite(n) ? '–' : n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 const stdText = (min) => (min == null ? '–' : `${Math.floor(min / 60)} h ${pad2(Math.round(min % 60))} min`);
 const mittel = (a) => { const w = a.filter((x) => x != null); return w.length ? w.reduce((s, x) => s + x, 0) / w.length : null; };
 const summe = (a) => a.reduce((s, x) => s + (x || 0), 0);
@@ -100,6 +101,7 @@ function zeigePanel() { if (panel && S.gewaehlt) panel.replaceChildren(detail(S.
 function karte(titel, kz, inhalt, satz) {
   return h('section', { class: 'karte v-karte' },
     h('h2', { class: 'klein-titel' }, titel),
+    CTX.fenster ? h('p', { class: 'v-fenster muted' }, CTX.fenster) : null,
     kz && kz.length ? h('div', { class: 'kz-reihe' }, kz.map(([wert, label]) => h('div', { class: 'kz' }, h('strong', null, wert), h('span', null, label)))) : null,
     inhalt,
     satz ? h('p', { class: 'einordnung muted' }, satz) : null);
@@ -108,7 +110,7 @@ const legende = (eintraege) => h('div', { class: 'legende' }, eintraege.map(([fa
 
 function mkChart(opt) {
   const c = chart({
-    datums: CTX.zr.tage, labels: xLabels(CTX.zr.tage), ...opt,
+    datums: CTX.ax, labels: xLabels(CTX.ax), ...opt,
     onWahl: (d) => waehle(d),
     onTap: (d) => waehle(d, true),
   });
@@ -198,10 +200,10 @@ function highlights() {
       h('strong', { class: 'hl-gross' }, wert),
       h('span', { class: 'hl-sub muted' }, r.typ === 'kraft' ? sub : `${r.label}, ${sub}`)));
   }
-  const wv = st.wochenvergleich(CTX.alle, heute);
-  if (wv.some((w) => w.aktuell != null && w.vorher != null)) {
+  const wv = st.wochenvergleich(CTX.alle, heute).filter((w) => w.aktuell != null && w.vorher != null);
+  if (wv.length) {
     karten.push(h('div', { class: 'hl hl-breit' },
-      h('span', { class: 'hl-titel' }, 'Letzte 7 Tage gegen die Woche davor'),
+      h('span', { class: 'hl-titel' }, `Letzte 7 Tage (${dk(calc.addTage(heute, -6))}–${dk(heute)}) gegen die 7 davor`),
       wv.map((w) => h('div', { class: 'wv-zeile' },
         h('span', null, w.label),
         h('strong', null, w.aktuell == null ? '–' : `${zf(w.aktuell)}${w.einheit ? ' ' + w.einheit : ''}`),
@@ -224,6 +226,7 @@ function ernaehrung() {
   const mitMz = t.filter((x) => x.kcal != null);
   const proteinTage = mitMz.filter((x) => x.erreicht.protein === true).length;
   const proteinBasis = mitMz.filter((x) => x.erreicht.protein != null).length;
+  if (!mitMz.length) return null;
   const maxK = Math.max(0, ...t.map((x) => Math.max(x.kcal || 0, (x.kcalZiel || 0) * 1.1)));
   const maxP = Math.max(0, ...t.map((x) => Math.max(x.protein || 0, x.proteinZiel || 0)));
   const cK = mkChart({
@@ -252,8 +255,7 @@ function ernaehrung() {
     aria: `Protein pro Tag, Durchschnitt ${zf(mittel(t.map((x) => x.protein)))} g`,
     tabelle: tabelle(['Protein g', 'Ziel'], (x) => [x.protein == null ? null : zf(x.protein), x.proteinZiel ? zf(x.proteinZiel) : null]),
   });
-  const satz = !mitMz.length ? 'Noch keine Mahlzeiten im Zeitraum.'
-    : proteinBasis ? `Protein-Ziel an ${proteinTage} von ${proteinBasis} Tagen erreicht.` : 'Für Ziele fehlt noch ein Gewicht.';
+  const satz = proteinBasis ? `Protein-Ziel an ${proteinTage} von ${proteinBasis} Tagen erreicht.` : 'Für Ziele fehlt noch ein Gewicht.';
   return karte('Ernährung', [
     [zf(mittel(t.map((x) => x.kcal))), 'Ø kcal/Tag'], [zf(mittel(t.map((x) => x.protein))), 'Ø Protein (g)'], [proteinBasis ? `${proteinTage}/${proteinBasis}` : '–', 'Protein-Ziel'],
   ], [h('h3', { class: 'chart-titel' }, 'Kalorien'), cK, legende([['var(--accent)', 'Zielband ±10 %'], ['var(--orange)', 'über dem Band']]), h('h3', { class: 'chart-titel' }, 'Protein'), cP], satz);
@@ -293,71 +295,96 @@ function bewegung() {
   const trTage = t.filter((x) => x.hatDaten && (x.trainings.length || (x.trainingMin || 0) > 0)).length;
   const basis = t.filter((x) => x.hatDaten).length;
   const sch = st.vergleich(CTX.alle, CTX.heute, (x) => x.schritte);
+  if (!basis) return null;
   const dist = summe(t.map((x) => x.distanz));
   const k0 = karte('Bewegung', [
     [zf(summe(t.map((x) => x.schritte))), 'Schritte gesamt'], [dist > 0 ? `${zf1(dist)} km` : '–', 'Distanz'], [`${trTage}`, 'Trainingstage'],
   ], [chips, el, legende([['var(--violett)', 'Kraft'], ['var(--blau)', 'Gehen'], ['var(--orange)', 'Rad'], ['var(--grau)', 'andere']])],
-  basis ? `Training an ${trTage} von ${basis} Tagen.${sch.diffProzent != null ? ` Schritte letzte 7 Tage: ${vz(sch.diffProzent)} % zur Woche davor.` : ''}` : 'Noch keine Bewegungsdaten im Zeitraum.');
+  `Training an ${trTage} von ${basis} Tagen.${sch.diffProzent != null ? ` Schritte der letzten 7 Tage: ${vz(Math.round(sch.diffProzent))} % zu den 7 Tagen davor.` : ''}`);
   return k0;
 }
 
 // ---------------------------------------------------------------- Körper
+/** Umfänge (Schulter, Brust, Taille, Arm): erster vs. letzter Messtag und Schulter/Taille-Verhältnis; nur Anzeige */
+function umfangBloecke() {
+  const uk = CTX.umfang;
+  if (!uk) return null;
+  const zeilen = uk.werte.map((w) => h('div', { class: 'um-zeile' },
+    h('span', { class: 'muted' }, w.name),
+    h('strong', null, `${zf1(w.bis)} cm`),
+    h('span', { class: 'um-diff muted' }, w.diff == null ? 'erste Messung' : `${vz(w.diff, zf1)} cm seit ${dk(w.vonDatum)}`)));
+  const v = uk.verhaeltnis;
+  return [
+    h('h3', { class: 'chart-titel' }, 'Umfänge'),
+    h('div', { class: 'um-liste' }, zeilen),
+    v ? h('div', { class: 'um-ver' },
+      h('strong', null, zf2(v.bis)),
+      h('span', { class: 'muted' }, 'Schulter ÷ Taille (größer = breiter wirkend)'),
+      h('span', { class: 'um-diff' }, v.diff == null ? 'erste Messung' : `${vz(v.diff, zf2)} seit der ersten Messung`)) : null,
+  ];
+}
+
 function koerper() {
   const { trendAll, zr, alleMess } = CTX;
   const t = T();
   const imZeitraum = trendAll.filter((p) => p.datum >= zr.von && p.datum <= zr.bis);
-  const trendMap = new Map(trendAll.map((p) => [p.datum, p]));
-  if (!imZeitraum.length) return karte('Körper', null, h('p', { class: 'leer' }, 'Noch keine Messung im Zeitraum. Mit "Wiegen eintragen" auf Heute geht es los.'));
-  const vor = [...trendAll].reverse().find((p) => p.datum <= zr.von) || imZeitraum[0];
-  const jetzt = imZeitraum[imZeitraum.length - 1];
-  const aenderung = jetzt.trend - vor.trend;
-  const tempo = st.tempoProWoche(trendAll);
-  const alle = imZeitraum.flatMap((p) => [p.wert, p.trend]);
-  const g = schoeneGrenzen(Math.min(...alle) - 0.5, Math.max(...alle) + 0.5, 4);
-  const cG = mkChart({
-    y: { ...g, fmt: (v) => zf1(v) },
-    ebenen: [
-      { art: 'linie', werte: t.map((x) => trendMap.get(x.datum)?.wert ?? null), farbe: 'var(--accent)', ohneLinie: true, punkte: 'blass' },
-      { art: 'linie', werte: t.map((x) => trendMap.get(x.datum)?.trend ?? null), farbe: 'var(--accent)', breite: 2.5, verbinde: true, punkte: 'keine' },
-    ],
-    marker: { werte: t.map((x) => trendMap.get(x.datum)?.trend ?? null), farbe: 'var(--accent)' },
-    tafel: (i) => {
-      const p = trendMap.get(t[i].datum);
-      return { titel: dkw(t[i].datum), text: p ? `${zf1(p.wert)} kg · Trend ${zf1(p.trend)} kg` : 'keine Messung' };
-    },
-    aria: `Gewicht: Trend ${zf1(jetzt.trend)} kg, ${vz(aenderung, zf1)} kg seit Beginn des Zeitraums`,
-    tabelle: tabelle(['Gewicht kg', 'Trend kg'], (x) => [trendMap.get(x.datum) ? zf1(trendMap.get(x.datum).wert) : null, trendMap.get(x.datum) ? zf1(trendMap.get(x.datum).trend) : null]),
-  });
-  const bloecke = [cG, legende([['var(--accent)', 'Trend'], ['var(--accent)', 'Einzelmessung (blass)']])];
-  const kfaAll = st.ewma(alleMess.kfa.map((m) => ({ datum: m.datum, wert: m.kfa })), 0.3);
-  const kfaMap = new Map(kfaAll.map((p) => [p.datum, p]));
-  const kfaIn = kfaAll.filter((p) => p.datum >= zr.von && p.datum <= zr.bis);
-  if (kfaIn.length) {
-    const ka = kfaIn.flatMap((p) => [p.wert, p.trend]);
-    bloecke.push(h('h3', { class: 'chart-titel' }, 'Körperfett (%)'), mkChart({
-      y: { ...schoeneGrenzen(Math.min(...ka) - 0.5, Math.max(...ka) + 0.5, 3), fmt: (v) => zf1(v) },
+  const um = umfangBloecke();
+  if (!imZeitraum.length && !um) return null;
+  const bloecke = [];
+  let kz = null, satz = null;
+  if (imZeitraum.length) {
+    const trendMap = new Map(trendAll.map((p) => [p.datum, p]));
+    const vor = [...trendAll].reverse().find((p) => p.datum <= zr.von) || imZeitraum[0];
+    const jetzt = imZeitraum[imZeitraum.length - 1];
+    const aenderung = jetzt.trend - vor.trend;
+    const tempo = st.tempoProWoche(trendAll);
+    const alle = imZeitraum.flatMap((p) => [p.wert, p.trend]);
+    const g = schoeneGrenzen(Math.min(...alle) - 0.5, Math.max(...alle) + 0.5, 4);
+    const cG = mkChart({
+      y: { ...g, fmt: (v) => zf1(v) },
       ebenen: [
-        { art: 'linie', werte: t.map((x) => kfaMap.get(x.datum)?.wert ?? null), farbe: 'var(--orange)', ohneLinie: true, punkte: 'blass' },
-        { art: 'linie', werte: t.map((x) => kfaMap.get(x.datum)?.trend ?? null), farbe: 'var(--orange)', breite: 2, verbinde: true, punkte: 'keine' },
+        { art: 'linie', werte: t.map((x) => trendMap.get(x.datum)?.wert ?? null), farbe: 'var(--accent)', ohneLinie: true, punkte: 'blass' },
+        { art: 'linie', werte: t.map((x) => trendMap.get(x.datum)?.trend ?? null), farbe: 'var(--accent)', breite: 2.5, verbinde: true, punkte: 'keine' },
       ],
-      marker: { werte: t.map((x) => kfaMap.get(x.datum)?.trend ?? null), farbe: 'var(--orange)' }, hoehe: 130,
-      tafel: (i) => { const p = kfaMap.get(t[i].datum); return { titel: dkw(t[i].datum), text: p ? `${zf1(p.wert)} % · Trend ${zf1(p.trend)} %` : 'keine Messung' }; },
-      aria: `Körperfett: Trend ${zf1(kfaIn[kfaIn.length - 1].trend)} Prozent`,
-      tabelle: tabelle(['KFA %'], (x) => [kfaMap.get(x.datum) ? zf1(kfaMap.get(x.datum).wert) : null]),
-    }));
+      marker: { werte: t.map((x) => trendMap.get(x.datum)?.trend ?? null), farbe: 'var(--accent)' },
+      tafel: (i) => {
+        const p = trendMap.get(t[i].datum);
+        return { titel: dkw(t[i].datum), text: p ? `${zf1(p.wert)} kg · Trend ${zf1(p.trend)} kg` : 'keine Messung' };
+      },
+      aria: `Gewicht: Trend ${zf1(jetzt.trend)} kg, ${vz(aenderung, zf1)} kg seit Beginn des Zeitraums`,
+      tabelle: tabelle(['Gewicht kg', 'Trend kg'], (x) => [trendMap.get(x.datum) ? zf1(trendMap.get(x.datum).wert) : null, trendMap.get(x.datum) ? zf1(trendMap.get(x.datum).trend) : null]),
+    });
+    bloecke.push(cG, legende([['var(--accent)', 'Trend'], ['var(--accent)', 'Einzelmessung (blass)']]));
+    const kfaAll = st.ewma(alleMess.kfa.map((m) => ({ datum: m.datum, wert: m.kfa })), 0.3);
+    const kfaMap = new Map(kfaAll.map((p) => [p.datum, p]));
+    const kfaIn = kfaAll.filter((p) => p.datum >= zr.von && p.datum <= zr.bis);
+    if (kfaIn.length) {
+      const ka = kfaIn.flatMap((p) => [p.wert, p.trend]);
+      bloecke.push(h('h3', { class: 'chart-titel' }, 'Körperfett (%)'), mkChart({
+        y: { ...schoeneGrenzen(Math.min(...ka) - 0.5, Math.max(...ka) + 0.5, 3), fmt: (v) => zf1(v) },
+        ebenen: [
+          { art: 'linie', werte: t.map((x) => kfaMap.get(x.datum)?.wert ?? null), farbe: 'var(--orange)', ohneLinie: true, punkte: 'blass' },
+          { art: 'linie', werte: t.map((x) => kfaMap.get(x.datum)?.trend ?? null), farbe: 'var(--orange)', breite: 2, verbinde: true, punkte: 'keine' },
+        ],
+        marker: { werte: t.map((x) => kfaMap.get(x.datum)?.trend ?? null), farbe: 'var(--orange)' }, hoehe: 130,
+        tafel: (i) => { const p = kfaMap.get(t[i].datum); return { titel: dkw(t[i].datum), text: p ? `${zf1(p.wert)} % · Trend ${zf1(p.trend)} %` : 'keine Messung' }; },
+        aria: `Körperfett: Trend ${zf1(kfaIn[kfaIn.length - 1].trend)} Prozent`,
+        tabelle: tabelle(['KFA %'], (x) => [kfaMap.get(x.datum) ? zf1(kfaMap.get(x.datum).wert) : null]),
+      }));
+    }
+    satz = imZeitraum.length < 4 ? 'Trend wird ab 4 Messungen aussagekräftig.'
+      : `Trend ${vz(aenderung, zf1)} kg ${zr.modus === 'kur' ? 'seit Kurstart' : 'in 7 Tagen'}.`;
+    kz = [[`${zf1(jetzt.trend)} kg`, 'Trend jetzt'], [`${vz(aenderung, zf1)} kg`, zr.modus === 'kur' ? 'seit Kurstart' : 'in 7 Tagen'], [tempo == null ? '–' : `${vz(tempo, (x) => zf1(x))} kg`, 'pro Woche']];
   }
-  const satz = imZeitraum.length < 4 ? 'Trend wird ab 4 Messungen aussagekräftig.'
-    : `Trend ${vz(aenderung, zf1)} kg ${zr.modus === 'kur' ? 'seit Kurstart' : 'in 7 Tagen'}.`;
-  return karte('Körper', [
-    [`${zf1(jetzt.trend)} kg`, 'Trend jetzt'], [`${vz(aenderung, zf1)} kg`, zr.modus === 'kur' ? 'seit Kurstart' : 'in 7 Tagen'], [tempo == null ? '–' : `${vz(tempo, (x) => zf1(x))} kg`, 'pro Woche'],
-  ], bloecke, satz);
+  if (um) bloecke.push(...um.filter(Boolean));
+  return karte('Körper', kz, bloecke, satz);
 }
 
 // ---------------------------------------------------------------- Erholung
 function erholung() {
   const t = T();
   if (!t.some((x) => x.schlaf != null || x.hrv != null || x.ruhepuls != null)) {
-    return karte('Erholung', null, h('p', { class: 'leer' }, 'Noch keine Watch-Daten im Zeitraum.'));
+    return null;
   }
   const maxS = Math.max(480, ...t.map((x) => x.schlaf || 0));
   const topS = Math.ceil(maxS / 120) * 120;
@@ -398,8 +425,8 @@ function erholung() {
   const rp = linie('ruhepuls', 'ruheBasis', 'var(--orange)', 'Ruhepuls mit Schnittband', 'bpm');
   const vS = st.vergleich(CTX.alle, CTX.heute, (x) => x.schlaf), vH = st.vergleich(CTX.alle, CTX.heute, (x) => x.hrv), vR = st.vergleich(CTX.alle, CTX.heute, (x) => x.ruhepuls);
   const satz = vS.aktuell != null && vS.vorher != null
-    ? `Letzte 7 Tage: Ø Schlaf ${stdText(vS.aktuell)}, davor ${stdText(vS.vorher)}${vH.aktuell != null && vH.vorher != null ? `. Ø HRV ${zf(vH.aktuell)} ms (davor ${zf(vH.vorher)})` : ''}${vR.aktuell != null && vR.vorher != null ? `, Ø Ruhepuls ${zf(vR.aktuell)} (davor ${zf(vR.vorher)})` : ''}.`
-    : 'Der Vergleich mit der Vorwoche erscheint, sobald genug Nächte erfasst sind.';
+    ? `Letzte 7 Tage (${dk(calc.addTage(CTX.heute, -6))}–${dk(CTX.heute)}): Ø Schlaf ${stdText(vS.aktuell)}, davor ${stdText(vS.vorher)}${vH.aktuell != null && vH.vorher != null ? `. Ø HRV ${zf(vH.aktuell)} ms (davor ${zf(vH.vorher)})` : ''}${vR.aktuell != null && vR.vorher != null ? `, Ø Ruhepuls ${zf(vR.aktuell)} (davor ${zf(vR.vorher)})` : ''}.`
+    : null;
   return karte('Erholung', [
     [stdText(mittel(t.map((x) => x.schlaf))), 'Ø Schlaf'], [zf(mittel(t.map((x) => x.hrv))), 'Ø HRV (ms)'], [zf(mittel(t.map((x) => x.ruhepuls))), 'Ø Ruhepuls'],
   ], [h('h3', { class: 'chart-titel' }, 'Schlaf'), cS,
@@ -410,7 +437,7 @@ function erholung() {
 // ---------------------------------------------------------------- Kraft
 function kraftKarte() {
   const { kraft, hist, katalog, zr, heute } = CTX;
-  if (!kraft.length) return karte('Kraft', null, h('p', { class: 'leer' }, 'Noch keine Arbeitssätze im Studio-Logger.'));
+  if (!kraft.length) return null;
   const auswahl = kraft.slice(0, 8);
   if (!auswahl.some((k) => k.id === S.uebung)) S.uebung = auswahl[0].id;
   const k = kraft.find((x) => x.id === S.uebung);
@@ -509,17 +536,20 @@ function detail(datum) {
     zeile('Schritte', t.schritte == null ? '–' : zf(t.schritte)),
     t.distanz != null ? zeile('Distanz', `${zf1(t.distanz)} km`) : null,
     t.aktiveKcal != null ? zeile('Aktive kcal', zf(t.aktiveKcal)) : null,
-    t.trainings.length ? h('ul', { class: 'd-liste' }, t.trainings.map((tr) => h('li', null, h('span', { class: 'd-punkt', style: `background:${ART_FARBE(tr.art)}` }), h('span', { class: 'd-text' }, tr.titel || tr.art || 'Training'), h('span', { class: 'muted d-wert' }, tr.minuten ? `${tr.minuten} min` : '')))) : null,
+    t.trainings.length ? h('ul', { class: 'd-liste' }, t.trainings.map((tr) => h('li', null, h('span', { class: 'd-punkt', style: `background:${ART_FARBE(tr.art)}` }), h('span', { class: 'd-text' }, tr.titel || tr.art || 'Training'), h('span', { class: 'muted d-wert' }, tr.minuten ? `${tr.minuten} min` : ''),
+      (() => { const fb = st.feedbackText(st.extraObj(tr)?.feedback); return fb ? h('span', { class: 'muted d-fb' }, fb) : null; })()))) : null,
     kr.length ? h('ul', { class: 'd-liste' }, kr.map((u) => h('li', null, u.pr ? h('span', { html: sternSvg(16) }) : h('span', { class: 'd-punkt', style: 'background:var(--violett)' }),
       h('span', { class: 'd-text' }, u.name), h('span', { class: 'muted d-wert' }, `${u.saetze} Sätze, bester ${zf1(u.bester.gewicht)} kg x ${u.bester.wdh}`)))) : null));
 
   // Körper
   const trendBis = [...CTX.trendAll].reverse().find((p) => p.datum <= datum);
+  const umTag = CTX.umfangMap.get(datum);
   teile.push(sek('Körper', t.messung ? [
     zeile('Gewicht', `${zf1(t.messung.gewicht)} kg`),
     t.kfa != null ? zeile('Körperfett', `${zf1(t.kfa)} %`) : null,
     zeile('Bedingung', { nuechtern: 'Nüchtern', nach_sauna: 'Nach Sauna', nach_sport: 'Nach Sport', sonstiges: 'Sonstiges' }[t.messung.bedingung] || '–'),
-  ] : h('p', { class: 'muted' }, 'Keine Messung an diesem Tag'),
+  ] : (umTag ? null : h('p', { class: 'muted' }, 'Keine Messung an diesem Tag')),
+  umTag ? st.UMFANG_KEYS.filter((k) => umTag[k] != null).map((k) => zeile(`Umfang ${st.UMFANG_NAMEN[k]}`, `${zf1(umTag[k])} cm`)) : null,
   trendBis ? zeile('Trend', `${zf1(trendBis.trend)} kg`) : null));
 
   // Erholung
@@ -536,10 +566,11 @@ function detail(datum) {
     zeile('Checkliste', t.checks ? `${t.checks} Punkte erledigt` : '–')));
 
   // Notiz, Stimmung
-  if (t.notiz || t.stimmung != null || t.energie != null || t.hunger != null) {
+  const mk = st.muskelkaterText(t.muskelkater);
+  if (t.notiz || t.stimmung != null || t.energie != null || t.hunger != null || mk) {
     teile.push(sek('Befinden',
       t.stimmung != null ? zeile('Stimmung', `${t.stimmung} von 5`) : null, t.energie != null ? zeile('Energie', `${t.energie} von 5`) : null,
-      t.hunger != null ? zeile('Hunger', `${t.hunger} von 5`) : null, t.notiz ? h('p', { class: 'd-notiz' }, t.notiz) : null));
+      t.hunger != null ? zeile('Hunger', `${t.hunger} von 5`) : null, mk ? zeile('Muskelkater', mk) : null, t.notiz ? h('p', { class: 'd-notiz' }, t.notiz) : null));
   }
   const el = h('div', { class: 'detail' }, teile);
 
@@ -555,13 +586,43 @@ function detail(datum) {
   return el;
 }
 
+// ---------------------------------------------------------------- Weitere Themen (per Chip umschaltbar)
+function weitereThemen() {
+  const t = T();
+  const THEMEN = [
+    ['ernaehrung', 'Ernährung', () => t.some((x) => x.kcal != null), ernaehrung],
+    ['bewegung', 'Bewegung', () => t.some((x) => x.schritte != null || x.aktiveKcal != null || (x.trainingMin || 0) > 0 || x.trainings.length), bewegung],
+    ['erholung', 'Erholung', () => t.some((x) => x.schlaf != null || x.hrv != null || x.ruhepuls != null), erholung],
+  ].filter((x) => x[2]());
+  if (!THEMEN.length) return null;
+  if (S.thema && !THEMEN.some((x) => x[0] === S.thema)) S.thema = null;
+  const box = h('section', { class: 'v-weitere' });
+  const zeichne = () => {
+    const chips = h('div', { class: 'chips', role: 'group', 'aria-label': 'Weitere Themen' }, THEMEN.map(([k, text]) => h('button', {
+      type: 'button', class: 'chip' + (S.thema === k ? ' aktiv' : ''), 'aria-pressed': String(S.thema === k),
+      onclick: () => {
+        S.thema = S.thema === k ? null : k;
+        zeichne();
+        requestAnimationFrame(() => { charts = charts.filter((c) => c.el.isConnected); charts.forEach((c) => c.setSel(S.gewaehlt)); });
+      },
+    }, text)));
+    const gewaehlt = THEMEN.find((x) => x[0] === S.thema);
+    box.replaceChildren(...[h('h2', { class: 'klein-titel' }, 'Weitere Themen'), chips, gewaehlt ? gewaehlt[3]() : null].filter(Boolean));
+  };
+  zeichne();
+  return box;
+}
+
 // ---------------------------------------------------------------- Render
 export async function render(el) {
   const D = await lade();
   const heute = calc.isoDatum();
   const hatKur = !!D.profil.kur_start;
   if (!hatKur) S.modus = '7';
-  const zr = st.zeitraum(D.profil, heute, S.modus);
+  const zr = st.zeitraum(D.profil, heute, S.modus === 'gesamt' ? 'kur' : S.modus);
+  const gesamtOk = st.gesamtAchseMoeglich(zr, heute);
+  if (S.modus === 'gesamt' && !gesamtOk) S.modus = 'kur';
+  const ax = st.achsenTage(zr, heute, S.modus === 'gesamt');
   const alleDaten = st.datenListe(calc.addTage(zr.von, -14), zr.bis);
   const messProTag = messungenProTag(D.messungen);
   const roh = {
@@ -572,7 +633,8 @@ export async function render(el) {
   const saetzeTag = st.saetzeProTag(D.hist, D.katalog);
   alle.forEach((t) => { t.saetze = saetzeTag.get(t.datum) || 0; });
   const tageMap = new Map(alle.map((t) => [t.datum, t]));
-  const tage = zr.tage.map((d) => tageMap.get(d));
+  const tage = ax.map((d) => tageMap.get(d));
+  const umReihe = st.umfangReihe(D.messungen);
   const trendAll = st.ewma(messProTag.filter((m) => m.datum <= zr.bis).map((m) => ({ datum: m.datum, wert: m.gewicht })), 0.25);
   const kraft = st.kraftReihen(D.hist, D.katalog);
   const kurtag = calc.kurTag(zr.kurStart, heute, zr.kurTage);
@@ -581,20 +643,26 @@ export async function render(el) {
   CTX = {
     D, heute, zr, alle, tage, tageMap, trendAll, kraft, hist: D.hist, katalog: D.katalog, kurtag, ms, msTage: st.meilensteinTage(ms),
     letzterTag, alleMess: { kfa: messungenProTag(D.messungen.filter((m) => m.kfa != null)) },
+    ax, umfang: st.umfangKennzahlen(umReihe), umfangMap: new Map(umReihe.map((e) => [e.datum, e])),
+    fenster: null,
   };
+  const bisAnzeige = zr.bis < heute ? zr.bis : heute;
+  CTX.fenster = zr.modus === 'kur'
+    ? (S.modus === 'gesamt' ? `Ganze Kur: ${dk(zr.von)}–${dk(zr.bis)}` : `Kur bisher: ${dk(zr.von)}–${dk(bisAnzeige < zr.von ? zr.von : bisAnzeige)}`)
+    : `Letzte 7 Tage: ${dk(zr.von)}–${dk(zr.bis)}`;
   if (zr.von > letzterTag) CTX.letzterTag = zr.von;
   if (S.gewaehlt && !erreichbar(S.gewaehlt)) S.gewaehlt = null;
   if (breit() && !S.gewaehlt) S.gewaehlt = CTX.letzterTag;
   charts = [];
 
-  const segment = h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Zeitraum' }, [['kur', 'Kur'], ['7', '7 Tage']].map(([k, text]) => h('button', {
+  const segment = h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Zeitraum' }, [['kur', 'Kur'], ['7', '7 Tage'], ...(gesamtOk ? [['gesamt', 'Ganze Kur']] : [])].map(([k, text]) => h('button', {
     type: 'button', role: 'radio', 'aria-checked': String(S.modus === k), class: 'seg-btn' + (S.modus === k ? ' aktiv' : ''), disabled: k === 'kur' && !hatKur,
     onclick: () => { if (S.modus === k) return; S.modus = k; S.gewaehlt = null; window.dispatchEvent(new HashChangeEvent('hashchange')); },
   }, text)));
 
   panel = breit() ? h('section', { class: 'karte v-karte detail-panel', 'aria-label': 'Tagesdetail' }) : null;
   const links = h('div', { class: 'spalte v-links' }, kalenderKarte(), highlights(), panel);
-  const rechts = h('div', { class: 'spalte v-rechts' }, ernaehrung(), bewegung(), koerper(), erholung(), kraftKarte());
+  const rechts = h('div', { class: 'spalte v-rechts' }, koerper(), kraftKarte(), weitereThemen());
   el.append(h('div', { class: 'seite verlauf' },
     h('div', { class: 'v-kopf' }, h('h1', { class: 'titel' }, 'Verlauf'), segment),
     hatKur ? null : h('p', { class: 'muted' }, 'Kurstart ist im Profil nicht gesetzt, daher nur die letzten 7 Tage.'),

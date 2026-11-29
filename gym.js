@@ -339,7 +339,7 @@ const datumDe = (iso) => String(iso || '').split('-').reverse().join('.');
 /** Kompakter Text für Claude: "Beinpresse: 140×12, 12, 11" */
 export function trainingsText(training, z) {
   const kopf = `Training ${datumDe(training.datum)} – ${training.titel || 'Kraft'}`
-    + `${z.minuten ? `, ${z.minuten} min` : ''}, ${z.anzahlSaetze} Sätze, Volumen ${zf(z.volumen)} kg`;
+    + `${z.minuten ? `, ${z.minuten} min` : ''}, ${z.anzahlSaetze} Arbeitssätze, Volumen ${zf(z.volumen)} kg`;
   const zeilenT = z.uebungen.map((u) => {
     const a = arbeitsSaetze(u.saetze);
     if (!a.length) return `${u.name}: nur Aufwärmen`;
@@ -357,7 +357,8 @@ export function trainingsText(training, z) {
     return `${u.name}: ${txt}${einh}${rirs.length ? ` (RIR ${Math.min(...rirs)})` : ''}`;
   });
   const best = z.bestwerte.length ? [`Neue Bestwerte (e1RM): ${z.bestwerte.map((b) => `${b.name} ${zf(b.e1rm)} kg`).join(', ')}`] : [];
-  return [kopf, ...zeilenT, ...best].join('\n');
+  const fb = feedbackText(training?.extra?.feedback);
+  return [kopf, ...zeilenT, ...best, ...(fb ? [fb] : [])].join('\n');
 }
 
 // ---------------------------------------------------------------- Bestwerte / Chart
@@ -504,4 +505,125 @@ export async function wendeGymAn(db, geprueft, opts = {}) {
     }
   }
   return n;
+}
+
+// ---------------------------------------------------------------- Wochenvolumen je Muskelziel
+/** Muskelziele (Reihenfolge = Anzeige). Kurzlabel für die Balken. */
+export const MUSKELZIELE = [
+  { id: 'brust', label: 'Brust' }, { id: 'schulter-vorne', label: 'Schulter vorne' }, { id: 'schulter-seitlich', label: 'Schulter seitlich' },
+  { id: 'schulter-hinten', label: 'Schulter hinten' }, { id: 'lat', label: 'Latissimus' }, { id: 'oberer-ruecken', label: 'Oberer Rücken' },
+  { id: 'bizeps', label: 'Bizeps' }, { id: 'trizeps', label: 'Trizeps' }, { id: 'quadrizeps', label: 'Quadrizeps' },
+  { id: 'beinbizeps', label: 'Beinbeuger' }, { id: 'gesaess', label: 'Gesäß' }, { id: 'waden', label: 'Waden' }, { id: 'bauch', label: 'Bauch' },
+];
+const MUSKEL_IDS = new Set(MUSKELZIELE.map((m) => m.id));
+const KAT_MUSKEL = { beine: ['quadrizeps'], ruecken: ['lat'], brust: ['brust'], schulter: ['schulter-seitlich'], arme: ['bizeps'], rumpf: ['bauch'] };
+/** Richtwert Wochensätze je Muskel (Hypertrophie) */
+export const VOLUMEN_RICHTWERT = [10, 20];
+
+/** Muskelziele einer Übung: Feld `muskeln` (erster = primär), sonst über die Kategorie; Cardio = [] */
+export function muskelnFuer(u) {
+  if (!u || istCardio(u)) return [];
+  if (Array.isArray(u.muskeln)) {
+    const m = u.muskeln.filter((x) => MUSKEL_IDS.has(x));
+    if (m.length || u.muskeln.length === 0) return m;
+  }
+  return KAT_MUSKEL[u.kategorie] || [];
+}
+
+const montagVon = (iso) => {
+  const [y, m, d] = iso.split('-').map(Number);
+  const wt = (new Date(y, m - 1, d).getDay() + 6) % 7; // Montag = 0
+  return calc.addTage(iso, -wt);
+};
+
+/** Gewichtete Sätze: primärer Muskel 1, weitere 0,5 */
+function addiere(map, u, n) {
+  muskelnFuer(u).forEach((id, i) => map.set(id, (map.get(id) || 0) + n * (i === 0 ? 1 : 0.5)));
+}
+
+/**
+ * Harte Arbeitssätze je Muskelziel in der Kalenderwoche (Mo–So) von `heute`, Ist gegen Soll.
+ * Soll = Summe der Plan-Vorlagen (jede einmal pro Woche), sonst Richtwert-Untergrenze 10.
+ * -> [{id, label, ist, soll, quelle: 'plan'|'richtwert'}] (nur Muskeln mit Ist oder Soll)
+ */
+export function wochenVolumen({ saetze = [], trainings = [], katalogMap = new Map(), vorlagen = {}, heute = calc.isoDatum() }) {
+  const von = montagVon(heute), bis = calc.addTage(von, 6);
+  const tm = new Map(trainings.map((t) => [t.id, t]));
+  const ist = new Map();
+  for (const s of saetze) {
+    if (!s || s.geloescht || s.typ !== 'arbeit') continue;
+    const tr = tm.get(s.training_id);
+    const t = Date.parse(s.erledigt_at);
+    const dat = tr?.datum || (isNaN(t) ? null : calc.isoDatum(new Date(t)));
+    if (!dat || dat < von || dat > bis) continue;
+    addiere(ist, katalogMap.get(s.uebung_id) || { kategorie: null }, 1);
+  }
+  const soll = new Map();
+  for (const v of Object.values(vorlagen)) {
+    for (const p of v?.uebungen || []) addiere(soll, katalogMap.get(p.id), p.saetze || 0);
+  }
+  const r1 = (n) => Math.round(n * 2) / 2;
+  return MUSKELZIELE.map((m) => {
+    const i = r1(ist.get(m.id) || 0), p = r1(soll.get(m.id) || 0);
+    return { id: m.id, label: m.label, ist: i, soll: p > 0 ? p : VOLUMEN_RICHTWERT[0], quelle: p > 0 ? 'plan' : 'richtwert' };
+  }).filter((x) => x.ist > 0 || x.quelle === 'plan');
+}
+
+// ---------------------------------------------------------------- Feedback nach dem Training (trainings.extra.feedback)
+export const FEEDBACK = [
+  { key: 'pump', label: 'Pump', werte: [['wenig', 'Wenig'], ['gut', 'Gut'], ['stark', 'Stark']] },
+  { key: 'gelenke', label: 'Gelenke', werte: [['ok', 'Ok'], ['zwickt', 'Zwickt']] },
+  { key: 'kater', label: 'Muskelkater vom letzten Mal', werte: [['keiner', 'Keiner'], ['leicht', 'Leicht'], ['stark', 'Stark']] },
+];
+
+/** Nur bekannte Felder/Werte behalten */
+export function feedbackBereinigt(fb) {
+  const out = {};
+  for (const f of FEEDBACK) {
+    const v = fb?.[f.key];
+    if (f.werte.some(([w]) => w === v)) out[f.key] = v;
+  }
+  return out;
+}
+
+/** Eine Zeile für Export/Text, '' wenn nichts erfasst */
+export function feedbackText(fb) {
+  const b = feedbackBereinigt(fb);
+  const teile = [];
+  if (b.pump) teile.push(`Pump ${b.pump}`);
+  if (b.gelenke) teile.push(`Gelenke ${b.gelenke}`);
+  if (b.kater) teile.push(`Muskelkater vom letzten Mal ${b.kater}`);
+  return teile.length ? `Feedback: ${teile.join(', ')}` : '';
+}
+
+/** Speichert das Feedback, ohne anderes training.extra (z. B. plan) zu verlieren. Leeres Feedback entfernt den Schlüssel. */
+export async function speichereFeedback(db, training, feedback) {
+  const aktuell = (await db.get('trainings', training.id)) || training;
+  const extra = { ...(aktuell.extra || {}), ...(training.extra?.plan && !aktuell.extra?.plan ? { plan: training.extra.plan } : {}) };
+  const fb = feedbackBereinigt(feedback);
+  if (Object.keys(fb).length) extra.feedback = fb; else delete extra.feedback;
+  const row = await db.patch('trainings', training.id, { extra });
+  training.extra = extra;
+  return row;
+}
+
+// ---------------------------------------------------------------- Highlights im Ende-Screen
+/** Bis zu 3 Highlights: neue e1RM-Bestwerte (größter Sprung zuerst), danach Steigerungen gegenüber letztem Mal. -> [{name, text}] */
+export function highlights(z, max = 3) {
+  const out = [];
+  const best = [...(z.bestwerte || [])].sort((a, b) => ((b.vorher ? b.e1rm / b.vorher : 1) - (a.vorher ? a.e1rm / a.vorher : 1)));
+  for (const b of best) {
+    out.push({ name: b.name, text: b.vorher ? `Bestwert e1RM ${zf(b.e1rm)} kg (vorher ${zf(b.vorher)})` : `Erste Einheit, e1RM ${zf(b.e1rm)} kg` });
+  }
+  if (out.length < max) {
+    const schon = new Set(best.map((b) => b.name));
+    for (const u of z.uebungen || []) {
+      if (out.length >= max) break;
+      if (schon.has(u.name) || !u.heute || !u.letzte || u.uebung?.typ === 'cardio') continue;
+      const h = u.heute, l = u.letzte;
+      if (h.topGewicht > l.topGewicht) out.push({ name: u.name, text: `${zf(h.topGewicht)} kg statt ${zf(l.topGewicht)} kg` });
+      else if (h.topGewicht === l.topGewicht && h.topWdh > l.topWdh) out.push({ name: u.name, text: `${zf(h.topWdh)} statt ${zf(l.topWdh)} Wdh. bei ${zf(h.topGewicht)} kg` });
+    }
+  }
+  return out.slice(0, max);
 }

@@ -17,7 +17,8 @@ import * as onboarding from './ui/onboarding.js';
 const ROUTEN = { heute, checkliste, studio, verlauf, freizeit, einstellungen, backend };
 const NAV = [
   ['heute', 'Heute', 'home'], ['checkliste', 'Checkliste', 'check'],
-  ['studio', 'Studio', 'dumbbell'], ['verlauf', 'Verlauf', 'chart'], ['freizeit', 'Freizeit', 'compass'], ['einstellungen', 'Einstellungen', 'gear'],
+  ['studio', 'Studio', 'dumbbell'], ['verlauf', 'Verlauf', 'chart'], ['freizeit', 'Freizeit', 'compass'],
+  ['einstellungen', 'Mehr', 'more'],   // Mehr = Einstellungen (#/einstellungen) und Daten & Sync (#/backend)
 ];
 
 const main = document.getElementById('main');
@@ -86,8 +87,10 @@ async function route() {
       h('p', { class: 'fehler' }, 'Diese Ansicht konnte nicht geladen werden.'), h('p', { class: 'muted' }, String(e?.message || e)))));
   }
   if (mein !== token) return;
+  // Beim Seitenwechsel offene Sheets sauber schließen (Escape-Handler der Sheets räumen sich selbst auf)
+  if (!behalten && document.querySelector('.sheet-bg')) document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
   main.replaceChildren(wrap);
-  aktuell = { name: anzeigeName, slot: params.slot, modul };
+  aktuell ={ name: anzeigeName, slot: params.slot, modul };
   const zeigeNav = anzeigeName !== 'login' && anzeigeName !== 'onboarding';
   nav.hidden = !zeigeNav;
   document.body.classList.toggle('ohne-nav', !zeigeNav);
@@ -107,6 +110,11 @@ function neuRendernPlanen() {
 }
 
 // ---------------------------------------------------------------- Statusleiste
+const OFFEN_VERZOEGERUNG_MS = 10000;   // offene Änderungen erst nach 10 s melden
+let offenSeit = null;
+let statusTimer = null;
+
+/** Statusleiste nur bei Offline, Fehlern, Demo-Modus, nicht angemeldet oder offenen Änderungen über 10 s */
 function statusZeichnen(s) {
   const b = document.getElementById('statusleiste');
   let text, art;
@@ -116,8 +124,25 @@ function statusZeichnen(s) {
   else if (s.offen > 0) { text = `${s.offen} offen – tippen zum Senden`; art = 'offen'; }
   else if (s.angemeldet === false) { text = 'Nicht angemeldet'; art = 'offline'; }
   else { text = 'Synchron'; art = 'ok'; }
+
+  if (s.offen > 0) { if (offenSeit == null) offenSeit = Date.now(); } else offenSeit = null;
+  clearTimeout(statusTimer);
+  let zeigen = art !== 'ok';
+  if (art === 'offen') {
+    const rest = OFFEN_VERZOEGERUNG_MS - (Date.now() - offenSeit);
+    if (rest > 0) { zeigen = false; statusTimer = setTimeout(() => statusZeichnen(db.syncStatus()), rest + 50); }
+  }
+  b.hidden = !zeigen;
   b.className = `status ${art}`;
-  b.replaceChildren(h('span', { html: icon(art === 'offline' ? 'cloudoff' : art === 'fehler' ? 'alert' : 'cloud', 16) }), ' ', text);
+  b.replaceChildren(h('span', { html: icon(art === 'offline' ? 'cloudoff' : art === 'fehler' ? 'alert' : 'cloud', 18) }), ' ', text);
+}
+
+// Höhe des festen Kopfs als CSS-Variable (sticky Leisten der Ansichten richten sich danach)
+function kopfHoeheBeobachten() {
+  const kopf = document.getElementById('kopf');
+  const setze = () => document.documentElement.style.setProperty('--kopf-h', `${kopf.offsetHeight}px`);
+  setze();
+  if ('ResizeObserver' in window) new ResizeObserver(setze).observe(kopf);
 }
 
 // ---------------------------------------------------------------- Service Worker
@@ -152,6 +177,7 @@ async function start() {
     return;
   }
   document.getElementById('statusleiste').addEventListener('click', () => { db.sync().catch(() => {}); });
+  kopfHoeheBeobachten();
   db.onSyncStatus(statusZeichnen);
   statusZeichnen(db.syncStatus());
   db.onChange(neuRendernPlanen);

@@ -323,6 +323,11 @@ export async function uebernehmen(norm, db) {
   }
   for (const row of norm.tageswerte || []) {
     const { datum, ...felder } = row;
+    // extra ersetzt beim Patch das ganze Objekt: vorher lokal lesen und mergen
+    if (felder.extra && typeof db.get === 'function') {
+      const alt = await db.get('tageswerte', datum);
+      felder.extra = { ...(alt?.extra || {}), ...felder.extra };
+    }
     await db.patch('tageswerte', datum, { datum, ...felder });
     n++;
   }
@@ -360,6 +365,15 @@ export function kurkontext(s = {}) {
   };
   zeilen.push(`plan_heute: ${planZeile(s.plan)}`);
   if (s.planMorgen !== undefined) zeilen.push(`plan_morgen: ${planZeile(s.planMorgen)}`);
+  const u = s.umfaenge;
+  if (u && ['schulter', 'brust', 'taille', 'arm'].some(k => !fehlt(u[k]))) {
+    const vh = !fehlt(u.verhaeltnis) ? ` | schulter/taille ${dez(u.verhaeltnis, 2)}` : '';
+    zeilen.push(`umfaenge_cm (${txtOderStrich(u.datum)}): schulter ${dez(u.schulter, 1)} | brust ${dez(u.brust, 1)} | taille ${dez(u.taille, 1)} | arm ${dez(u.arm, 1)}${vh}`);
+  }
+  const c = s.checkin;
+  if (c && ['stimmung', 'energie', 'hunger', 'muskelkater', 'gut'].some(k => !fehlt(c[k]))) {
+    zeilen.push(`abend_checkin (${txtOderStrich(c.datum)}): stimmung ${ganz(c.stimmung)}/5 | energie ${ganz(c.energie)}/5 | hunger ${ganz(c.hunger)}/5 | muskelkater ${txtOderStrich(c.muskelkater)} | gute_sache: ${txtOderStrich(c.gut)}`);
+  }
   if (!fehlt(s.readiness)) {
     const r = typeof s.readiness === 'object' ? [s.readiness.ampel, s.readiness.text].filter(x => !fehlt(x)).join(' – ') : s.readiness;
     if (r) zeilen.push(`readiness: ${r}`);

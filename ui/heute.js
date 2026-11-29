@@ -1,20 +1,24 @@
-// Screen "Heute": Ringe, Zeitleiste, Schnellaktionen
+// Screen "Heute": Ringe, nächster Termin, Zeitleiste, Schnellaktionen
 import * as calc from '../calc.js';
 import { icon } from './icons.js';
-import { h, zf, minZuHhmm, hhmm } from './util.js';
-import { ladeTag, slotStarts, zuWenigWarnung, ZIEL_TRAINING_MIN } from './daten.js';
+import { h, zf, minZuHhmm, hhmm, toast, fehlerText } from './util.js';
+import { ladeTag, slotStarts, zuWenigWarnung, ZIEL_TRAINING_MIN, naechsteVorlage, starteVorlage } from './daten.js';
 import * as db from '../db.js';
-import { schritteSheet, wiegenSheet, kurlogSheet, tagesstartKopieren, sheet, feld, zahlInput } from './sheet.js';
-import { tipp as freizeitTipp } from './freizeit.js';
+import { schritteSheet, wiegenSheet, kurlogSheet, tagesstartKopieren, mahlzeitSheet, checkinSheet, sheet, fuss, feld, zahlInput } from './sheet.js';
+import * as freizeit from './freizeit.js';
 
-function ring({ wert, ziel, farbe, label, gross, klein }) {
+/** Ring; mit onclick wird der ganze Ring eine Tipp-Fläche */
+function ring({ wert, ziel, farbe, label, gross, klein, onclick }) {
   const r = 42, u = 2 * Math.PI * r;
   const p = ziel > 0 ? Math.min(1, wert / ziel) : 0;
-  return h('div', { class: 'ring-box' },
+  const inhalt = [
     h('div', { class: 'ring-wrap' },
       h('span', { html: `<svg viewBox="0 0 100 100" class="ring" aria-hidden="true"><circle cx="50" cy="50" r="${r}" class="ring-bg"/><circle cx="50" cy="50" r="${r}" class="ring-fg" stroke="${farbe}" stroke-dasharray="${(p * u).toFixed(1)} ${u.toFixed(1)}" transform="rotate(-90 50 50)"/></svg>` }),
       h('div', { class: 'ring-mitte' }, h('strong', null, gross), h('span', null, klein))),
-    h('div', { class: 'ring-label' }, label));
+    h('div', { class: 'ring-label' }, label)];
+  return onclick
+    ? h('button', { type: 'button', class: 'ring-box ring-btn', onclick, 'aria-label': `${label}: eintragen` }, inhalt)
+    : h('div', { class: 'ring-box' }, inhalt);
 }
 
 function kopfText(k, profil) {
@@ -80,42 +84,75 @@ function werteSheet(d) {
       window.dispatchEvent(new HashChangeEvent('hashchange'));
     };
     body.append(feld('Schlaf (Stunden)', schlaf), feld('Ruhepuls', puls), feld('HRV (ms)', hrv), feld('Energie (1 bis 5)', energie), fb,
-      h('button', { type: 'button', class: 'btn primaer gross', onclick: speichern }, 'Speichern'));
+      fuss(h('button', { type: 'button', class: 'btn primaer gross', onclick: speichern }, 'Speichern')));
   });
 }
 
-function readinessKarte(d) {
+
+/** Ampel als kleine Pille neben dem Datum; Tipp öffnet das Werte-Sheet */
+function ampelPille(d) {
   const r = d.readiness || { ampel: null, gruende: [] };
   const farbe = { gruen: 'var(--accent)', gelb: 'var(--orange)', rot: '#e5534b', kalibrierung: 'var(--muted, #8a8f98)' }[r.ampel] || 'var(--muted, #8a8f98)';
   const wort = { gruen: 'Gut erholt', gelb: 'Etwas gebremst', rot: 'Erholung zuerst', kalibrierung: 'Sammle Daten' }[r.ampel] || 'Keine Watch-Daten';
-  const punkt = h('span', { class: 'ampel-punkt', style: `background:${farbe}`, 'aria-hidden': 'true' });
-  const empf = r.ampel === 'gelb' || r.ampel === 'rot' ? h('p', { class: 'muted klein-text' }, calc.READINESS_TEXT[r.ampel]) : null;
-  return h('div', { class: 'karte ampel-karte' },
-    h('div', { class: 'ampel-zeile' }, punkt, h('strong', null, wort),
-      h('button', { type: 'button', class: 'btn klein', onclick: () => werteSheet(d) }, 'Werte')),
-    empf);
+  return h('button', { type: 'button', class: 'ampel-pille', 'aria-label': `${wort} – Werte eintragen`, onclick: () => werteSheet(d) },
+    h('span', { class: 'ampel-punkt', style: `background:${farbe}`, 'aria-hidden': 'true' }), wort);
 }
 
-// Ausblick: Termine des nächsten Tages (Therapieplan + geplantes Training)
+/** Nächster Termin ab jetzt (Therapieplan/Training), sonst nächste Checkliste; null, wenn nichts mehr ansteht */
+function naechsterTerminZeile(d, starts) {
+  const jetzt = new Date();
+  const nowMin = jetzt.getHours() * 60 + jetzt.getMinutes();
+  const kommend = d.termine.map((t) => ({ t, min: calc.zeitZuMin(t.start) })).filter((x) => x.min != null && x.min > nowMin).sort((a, b) => a.min - b.min)[0];
+  if (kommend) {
+    const t = kommend.t;
+    const sub = [t.ende ? `bis ${t.ende.slice(0, 5)}` : null, t.ort].filter(Boolean).join(' · ');
+    return h('div', { class: 'karte naechster' }, h('span', { class: 'naechster-uhr' }, t.start.slice(0, 5)),
+      h('span', { class: 'naechster-text' }, h('small', { class: 'muted' }, 'Nächster Termin'), h('strong', null, t.titel || 'Termin'), sub ? h('small', { class: 'muted' }, sub) : null));
+  }
+  const slot = calc.SLOTS.find((s) => starts[s] > nowMin);
+  if (!slot) return null;
+  return h('a', { href: `#/checkliste/${slot}`, class: 'karte naechster' }, h('span', { class: 'naechster-uhr' }, minZuHhmm(starts[slot])),
+    h('span', { class: 'naechster-text' }, h('small', { class: 'muted' }, 'Als Nächstes'), h('strong', null, `Checkliste ${calc.SLOT_NAMEN[slot]}`)));
+}
+
+// Ausblick: Termine des nächsten Tages (Therapieplan + geplantes Training); bei leerem Plan keine Karte
 async function morgenKarte(d) {
   const morgen = calc.addTage(d.datum, 1);
   const kt = calc.kurTag(d.profil?.kur_start, morgen, d.profil?.kur_tage || 21);
   if (d.profil?.kur_start && kt.status === 'vorbei') return null;
   let termine = [];
   try { termine = await db.byDatum('termine', morgen); } catch { termine = []; }
+  if (!termine.length) return null;
   termine.sort((a, b) => (a.start || '').localeCompare(b.start || ''));
   const datumText = new Intl.DateTimeFormat('de-DE', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(morgen + 'T12:00:00'));
   const titel = 'Morgen' + (kt?.status === 'laeuft' ? ` · Tag ${kt.tag}` : '') + ` · ${datumText}`;
-  const inhalt = termine.length
-    ? h('ul', { class: 'zeit' }, termine.map((t) => {
-      const art = t.kategorie === 'training' || t.kategorie === 'bewegung' ? 'training' : 'termin';
-      const sub = [t.ende ? `bis ${t.ende.slice(0, 5)}` : null, t.ort].filter(Boolean).join(' · ');
-      return h('li', { class: `zeit-eintrag ${art}` }, h('div', { class: 'zeit-zeile' },
-        h('span', { class: 'zeit-uhr' }, t.start?.slice(0, 5) || ''), h('span', { class: 'zeit-punkt' }),
-        h('span', { class: 'zeit-text' }, h('strong', null, t.titel || 'Termin'), sub ? h('small', null, sub) : null)));
-    }))
-    : h('p', { class: 'leer' }, 'Für morgen ist noch nichts geplant. Therapieplan per KURLOG importieren.');
+  const inhalt = h('ul', { class: 'zeit' }, termine.map((t) => {
+    const art = t.kategorie === 'training' || t.kategorie === 'bewegung' ? 'training' : 'termin';
+    const sub = [t.ende ? `bis ${t.ende.slice(0, 5)}` : null, t.ort].filter(Boolean).join(' · ');
+    return h('li', { class: `zeit-eintrag ${art}` }, h('div', { class: 'zeit-zeile' },
+      h('span', { class: 'zeit-uhr' }, t.start?.slice(0, 5) || ''), h('span', { class: 'zeit-punkt' }),
+      h('span', { class: 'zeit-text' }, h('strong', null, t.titel || 'Termin'), sub ? h('small', null, sub) : null)));
+  }));
   return h('div', { class: 'karte' }, h('h2', { class: 'klein-titel' }, titel), inhalt);
+}
+
+/** Hauptknopf: nächste Vorlage direkt starten, laufendes Training fortsetzen */
+function trainingKnopf(nv) {
+  if (nv?.laufend) {
+    return h('a', { href: '#/studio', class: 'btn primaer gross training-btn' }, h('span', { html: icon('dumbbell', 24) }), ' Training fortsetzen');
+  }
+  if (!nv?.key) {
+    return h('a', { href: '#/studio', class: 'btn primaer gross training-btn' }, h('span', { html: icon('dumbbell', 24) }), ' Training starten');
+  }
+  const knopf = h('button', { type: 'button', class: 'btn primaer gross training-btn' }, h('span', { html: icon('dumbbell', 24) }), ` ${nv.name} starten`);
+  knopf.addEventListener('click', async () => {
+    knopf.disabled = true;
+    try {
+      await starteVorlage(nv.key, nv.vorlagen);
+      location.hash = '#/studio';
+    } catch (e) { knopf.disabled = false; toast('Start fehlgeschlagen: ' + fehlerText(e)); }
+  });
+  return knopf;
 }
 
 export async function render(el) {
@@ -126,6 +163,9 @@ export async function render(el) {
   const kcalZiel = ziele.kcal;
   const proteinZiel = ziele.makros?.protein ?? null;
 
+  let nv = null;
+  try { nv = await naechsteVorlage(); } catch { nv = null; }
+
   const kcalRest = kcalZiel != null ? kcalZiel - summe.kcal : null;
   const hinweise = [];
   if (!d.messung) hinweise.push('Trage zuerst dein Gewicht ein (Wiegen eintragen). Dann kann ich dein Kalorienziel berechnen.');
@@ -133,40 +173,61 @@ export async function render(el) {
 
   const ringe = h('div', { class: 'ringe' },
     ring({
-      wert: summe.kcal, ziel: kcalZiel, farbe: 'var(--orange)', label: 'Kalorien',
+      wert: summe.kcal, ziel: kcalZiel, farbe: 'var(--orange)', label: 'Kalorien', onclick: () => mahlzeitSheet(),
       gross: kcalZiel != null ? zf(Math.abs(kcalRest)) : zf(summe.kcal),
       klein: kcalZiel == null ? 'kcal gegessen' : kcalRest >= 0 ? 'kcal übrig' : 'kcal drüber',
     }),
     ring({ wert: summe.protein, ziel: proteinZiel, farbe: 'var(--accent)', label: 'Protein', gross: zf(summe.protein), klein: proteinZiel ? `von ${zf(proteinZiel)} g` : 'g (Ziel offen)' }),
-    ring({ wert: tag.schritte || 0, ziel: ziele.schritte, farbe: 'var(--blau)', label: 'Schritte', gross: zf(tag.schritte || 0), klein: `von ${zf(ziele.schritte)}` }),
+    ring({ wert: tag.schritte || 0, ziel: ziele.schritte, farbe: 'var(--blau)', label: 'Schritte', gross: zf(tag.schritte || 0), klein: `von ${zf(ziele.schritte)}`, onclick: () => schritteSheet() }),
     ring({ wert: d.trainingMin, ziel: ZIEL_TRAINING_MIN, farbe: '#9be07a', label: 'Training', gross: zf(d.trainingMin), klein: `von ${ZIEL_TRAINING_MIN} min` }));
 
-  const links = h('div', { class: 'spalte' },
+  const empf = d.readiness?.ampel === 'gelb' || d.readiness?.ampel === 'rot' ? calc.READINESS_TEXT[d.readiness.ampel] : null;
+  const kopf = h('div', { class: 'heute-voll heute-kopf-block' },
     h('div', { class: 'heute-kopf' },
       h('h1', { class: 'titel gross' }, kopfText(d.kurtag, d.profil)),
-      h('p', { class: 'muted' }, new Intl.DateTimeFormat('de-DE', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date()))),
-    readinessKarte(d),
+      h('div', { class: 'heute-datum-zeile' },
+        h('span', { class: 'muted' }, new Intl.DateTimeFormat('de-DE', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date())),
+        ampelPille(d))),
+    empf ? h('p', { class: 'muted klein-text' }, empf) : null,
     warn ? h('div', { class: 'warnung-box', role: 'alert' }, h('span', { html: icon('alert', 22) }),
       h('p', null, 'Seit zwei Tagen liegst du deutlich unter deinem Kalorienziel (mehr als 1.000 kcal). Iss ausreichend, Muskeln und Energie brauchen das.')) : null,
-    hinweise.map((t) => h('div', { class: 'info-box' }, h('span', { html: icon('scale', 22) }), h('p', null, t))),
-    h('div', { class: 'karte' }, ringe),
-    h('a', { href: '#/studio', class: 'btn primaer gross training-btn' }, h('span', { html: icon('dumbbell', 24) }), ' Training starten'),
-    h('div', { class: 'aktionen' },
-      h('button', { type: 'button', class: 'btn', onclick: () => tagesstartKopieren() }, h('span', { html: icon('copy', 20) }), ' Tagesstart kopieren'),
-      h('button', { type: 'button', class: 'btn', onclick: () => kurlogSheet() }, h('span', { html: icon('upload', 20) }), ' KURLOG importieren'),
-      h('button', { type: 'button', class: 'btn', onclick: () => schritteSheet() }, h('span', { html: icon('steps', 20) }), ' Schritte eintragen'),
-      h('button', { type: 'button', class: 'btn', onclick: () => wiegenSheet() }, h('span', { html: icon('scale', 20) }), ' Wiegen eintragen')));
+    hinweise.map((t) => h('div', { class: 'info-box' }, h('span', { html: icon('scale', 22) }), h('p', null, t))));
 
-  const rechts = h('div', { class: 'spalte' },
-    h('div', { class: 'karte' }, h('h2', { class: 'klein-titel' }, 'Zeitleiste heute'), zeitleiste(d, starts)));
+  const naechster = naechsterTerminZeile(d, starts);
+  const ringeBlock = h('div', { class: 'heute-voll spalte' }, h('div', { class: 'karte' }, ringe), naechster);
+
+  const links = h('div', { class: 'spalte' },
+    trainingKnopf(nv),
+    h('div', { class: 'aktionen-zeile' },
+      h('button', { type: 'button', class: 'btn klein', onclick: () => wiegenSheet() }, h('span', { html: icon('scale', 18) }), ' Wiegen'),
+      h('button', { type: 'button', class: 'btn klein', onclick: () => mahlzeitSheet() }, h('span', { html: icon('food', 18) }), ' Mahlzeit'),
+      h('button', { type: 'button', class: 'btn klein', onclick: () => checkinSheet() }, h('span', { html: icon('check', 18) }), ' Check-in')),
+    h('div', { class: 'bruecke' },
+      h('span', { class: 'muted klein-text' }, 'Claude-Brücke'),
+      h('div', { class: 'aktionen-zeile' },
+        h('button', { type: 'button', class: 'btn klein', onclick: () => tagesstartKopieren() }, h('span', { html: icon('copy', 18) }), ' Tagesstart'),
+        h('button', { type: 'button', class: 'btn klein', onclick: () => kurlogSheet() }, h('span', { html: icon('upload', 18) }), ' KURLOG'))));
+
+  const rechts = h('div', { class: 'spalte' });
+  // Abend-Check-in als kleine Karte ab 18 Uhr, solange noch nichts erfasst ist
+  const eingetragen = tag.stimmung_1_5 != null || tag.hunger_1_5 != null || tag.extra?.muskelkater != null;
+  if (new Date().getHours() >= 18 && !eingetragen) {
+    rechts.append(h('button', { type: 'button', class: 'karte checkin-karte', onclick: () => checkinSheet() },
+      h('span', { html: icon('check', 24) }), h('span', { class: 'checkin-text' }, h('strong', null, 'Abend-Check-in'), h('small', { class: 'muted' }, 'Stimmung, Energie, Hunger – 30 Sekunden'))));
+  }
+  rechts.append(h('div', { class: 'karte' }, h('h2', { class: 'klein-titel' }, 'Zeitleiste heute'), zeitleiste(d, starts)));
 
   try { const m = await morgenKarte(d); if (m) rechts.append(m); } catch { /* Ausblick optional */ }
 
+  // Freizeit-Tipp nur, wenn die Logik etwas Zukünftiges liefert (tippFuerHeute bevorzugt, sonst tipp)
   let tipp = null;
-  try { tipp = await freizeitTipp(); } catch { tipp = null; }
-  if (tipp) {
+  try {
+    const fn = freizeit.tippFuerHeute || freizeit.tipp;
+    tipp = fn ? await fn(new Date()) : null;
+  } catch { tipp = null; }
+  if (tipp && tipp.titel) {
     rechts.append(h('a', { href: '#/freizeit', class: 'karte fz-tipp' }, h('span', { html: icon('compass', 26) }),
       h('span', { class: 'fz-kopf-text fz-spalte' }, h('span', { class: 'muted' }, 'Freizeit-Tipp'), h('strong', null, tipp.titel), tipp.text ? h('span', null, tipp.text) : null)));
   }
-  el.append(h('div', { class: 'seite heute' }, links, rechts));
+  el.append(h('div', { class: 'seite heute' }, kopf, ringeBlock, links, rechts));
 }
