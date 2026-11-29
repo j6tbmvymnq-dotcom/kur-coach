@@ -3,6 +3,8 @@ import * as db from '../db.js';
 import * as calc from '../calc.js';
 import { kurkontext } from '../kurlog.js';
 import * as gym from '../gym.js';
+import * as st from '../statistik.js';
+import { kurabschlussText } from '../nachkur.js';
 
 export const ZIEL_TRAINING_MIN = 45;
 
@@ -69,7 +71,7 @@ export async function ladeTag(datum = calc.isoDatum()) {
   const readiness = await ladeReadiness(datum, tag);
   const ziele = calc.tagesziele({ profil: profil || {}, messung, tag, trainings, datum, readiness: readiness.ampel });
   const summe = calc.summeMahlzeiten(mahlzeiten);
-  const trainingMin = trainings.reduce((s, t) => s + (t.minuten || 0), 0);
+  const trainingMin = calc.trainingsSumme(trainings);
   const kurtag = calc.kurTag(profil?.kur_start, datum, profil?.kur_tage || 21);
   return {
     datum, profil, einst: profil?.einstellungen || {}, messung, tag, trainings, mahlzeiten,
@@ -111,6 +113,25 @@ function readinessKurz(r) {
   return `${r.ampel}${g}`;
 }
 
+/** Wochenbericht (letzte 7 Tage) für den KURKONTEXT; bei jedem Fehler null (Kontext bleibt nutzbar) */
+export async function ladeWochenbericht(d) {
+  try {
+    const [tageswerte, mahlzeiten, trainings, termine, checks, saetze] = await Promise.all([
+      db.all('tageswerte'), db.all('mahlzeiten'), db.all('trainings'), db.all('termine'), db.all('checklisten_status'), db.all('saetze'),
+    ]);
+    const proTag = messungenProTag(d.messungen);
+    const roh = { profil: d.profil, tageswerte, mahlzeiten, trainings, termine, checks, messungen: proTag, messungenKfa: messungenProTag(d.messungen.filter((m) => m.kfa != null)) };
+    const tage = st.baueTage(roh, st.datenListe(calc.addTage(d.datum, -6), d.datum), d.datum);
+    const trend = st.ewma(proTag.map((m) => ({ datum: m.datum, wert: m.gewicht })), 0.25);
+    let volumen = [];
+    try {
+      const k = await gym.ladeUebungen(db);
+      volumen = gym.wochenVolumen({ saetze, trainings, katalogMap: k.map, vorlagen: k.vorlagen, heute: d.datum });
+    } catch { volumen = []; }
+    return st.wochenBericht({ tage, trend, volumen, umfang: st.umfangKennzahlen(st.umfangReihe(d.messungen)), heute: d.datum });
+  } catch { return null; }
+}
+
 /** KURKONTEXT-Text für den Tagesstart */
 export async function baueKurkontext() {
   const d = await ladeTag();
@@ -142,7 +163,7 @@ export async function baueKurkontext() {
     },
     gestern: {
       kcal: mzG.length ? sg.kcal : null, protein: mzG.length ? sg.protein : null,
-      schritte: twG?.schritte ?? null, training: trG.reduce((a, t) => a + (t.minuten || 0), 0),
+      schritte: twG?.schritte ?? null, training: calc.trainingsSumme(trG),
     },
     trend: {
       gewichtVon: reihe[0]?.gewicht ?? null, gewichtBis: reihe.at(-1)?.gewicht ?? null,
@@ -152,10 +173,19 @@ export async function baueKurkontext() {
     planMorgen: tmM.sort((a, b) => (a.start || '').localeCompare(b.start || '')).map((t) => ({ id: t.id, start: t.start, titel: t.titel })),
     readiness: readinessKurz(d.readiness),
     umfaenge: umf,
+    woche: await ladeWochenbericht(d),
     checkin: ci ? { datum: ci.datum, stimmung: ci.stimmung_1_5 ?? null, energie: ci.extra?.energie_abend ?? null, hunger: ci.hunger_1_5 ?? null, muskelkater: ci.extra?.muskelkater ?? null, gut: ci.notiz ?? null } : null,
     hinweise,
   };
   return kurkontext(s);
+}
+
+/** KURABSCHLUSS-Text (Start vs. Ende, Umfänge, Kraft, Summen) für das Claude-Projekt */
+export async function baueKurabschluss(datum = calc.isoDatum()) {
+  const [profil, messungen, tageswerte, trainings] = await Promise.all([db.get('profil', 'me'), db.all('messungen'), db.all('tageswerte'), db.all('trainings')]);
+  let kraft = [];
+  try { const k = await gym.ladeUebungen(db); kraft = st.kraftReihen(await gym.historieAlle(db), k.map); } catch { kraft = []; }
+  return kurabschlussText({ messungen, tageswerte, trainings, kraft, kurStart: profil?.kur_start, kurTage: profil?.kur_tage || 21, datum });
 }
 
 /** Nächste Trainingsvorlage (Rotation nach der zuletzt trainierten) und laufendes Training für den Heute-Button */

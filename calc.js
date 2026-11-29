@@ -91,6 +91,42 @@ export function grundumsatz(profil, messung, datum = isoDatum()) {
   return { mifflin: runde(mifflin), katch: runde(katch), wert: runde(wert) };
 }
 
+
+// ---------------------------------------------------------------- Trainingsdauer (Anzeige/Berechnung, ohne Datenumschreiben)
+export const MAX_LAUF_MIN = 120;
+
+function trainingStartMs(t) {
+  if (t?.start && String(t.start).includes('T')) { const x = Date.parse(t.start); if (!isNaN(x)) return x; }
+  const [y, m, d] = String(t?.datum || '1970-01-01').split('-').map(Number);
+  const hm = /^(\d\d):(\d\d)/.exec(t?.start || '');
+  return new Date(y, m - 1, d, hm ? +hm[1] : 0, hm ? +hm[2] : 0).getTime();
+}
+const istAppKraft = (t) => t?.art === 'kraft' && (t.quelle || 'app') === 'app';
+
+/** App-Krafttraining von einem früheren Tag ohne Ende und ohne Dauer = nicht beendet */
+export function trainingNichtBeendet(t, jetzt = new Date()) {
+  return !!t && istAppKraft(t) && !t.ende && t.minuten == null && !!t.datum && t.datum < isoDatum(jetzt);
+}
+
+/**
+ * Dauer in Minuten für Anzeige und Summen. Laufende Einheit (heute, ohne Ende): Zeit seit Start, max. 120.
+ * Nicht beendete Einheit von gestern/älter: null. Zu spät beendete App-Krafteinheiten (Ende am selben oder nächsten Tag): max. 120.
+ */
+export function trainingMinuten(t, jetzt = new Date()) {
+  if (!t) return null;
+  if (t.minuten != null || t.ende) {
+    let m = t.minuten ?? Math.max(1, Math.round((Date.parse(t.ende) - trainingStartMs(t)) / 60000));
+    if (istAppKraft(t) && m > MAX_LAUF_MIN) m = MAX_LAUF_MIN;
+    return m;
+  }
+  if (!istAppKraft(t)) return null;
+  if (trainingNichtBeendet(t, jetzt)) return null;
+  return Math.min(MAX_LAUF_MIN, Math.max(0, Math.round((jetzt.getTime() - trainingStartMs(t)) / 60000)));
+}
+
+/** Summe der Trainingsminuten eines Tages */
+export const trainingsSumme = (trainings = [], jetzt = new Date()) => trainings.reduce((s, t) => s + (trainingMinuten(t, jetzt) || 0), 0);
+
 /** kcal einer Trainingseinheit nach MET (nur Mehrverbrauch über Ruhe: MET − 1) */
 export function trainingKcal(art, minuten, gewicht) {
   const met = MET[art] ?? MET.sonstiges;
@@ -115,7 +151,7 @@ export function gesamtumsatz({ bmr, aktiveKcal = null, schritte = 0, gewicht, tr
   if (aktiveKcal != null && aktiveKcal > 0 && aktiveKcal <= 3500) {
     return { wert: runde(bmr + aktiveKcal * 0.8), quelle: 'watch' };
   }
-  const tr = trainings.reduce((s, t) => s + trainingKcal(t.art, t.minuten, gewicht), 0);
+  const tr = trainings.reduce((s, t) => s + trainingKcal(t.art, trainingMinuten(t), gewicht), 0);
   return { wert: runde(bmr * 1.35 + schritteKcal(schritte, gewicht) + tr), quelle: 'schaetzung' };
 }
 
@@ -231,7 +267,7 @@ export function tagesziele({ profil, messung, tag = {}, trainings = [], datum = 
   });
   const m = modus(profil), M = ZIEL_MODI[m];
   const kcal = kcalZielEvidenz(um.wert, gu.wert, gewicht, readiness, M.rate);
-  const trMin = trainings.reduce((s, t) => s + (t.minuten || 0), 0);
+  const trMin = trainingsSumme(trainings);
   return {
     modus: m, rate: M.rate,
     grundumsatz: gu, umsatz: um, kcal,

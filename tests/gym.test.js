@@ -1,6 +1,6 @@
 import { mergeKatalog, ueberschreibung, baueHistorie, historie, aufwaermModus, planAus, zeilen, vorschlagFuer,
   laufendesTraining, startTraining, beendeTraining, speichereSatz, zusammenfassung, trainingsText, bestwerteListe, zeitPhase, aufwaermSpec, pruefeGym, wendeGymAn,
-  muskelnFuer, wochenVolumen, feedbackBereinigt, feedbackText, speichereFeedback, highlights } from '../gym.js';
+  muskelnFuer, offenesFruehereTraining, dauerBisLetztemSatz, wochenVolumen, feedbackBereinigt, feedbackText, speichereFeedback, highlights } from '../gym.js';
 
 function fakeDb(start = {}) {
   const t = { uebungen: [], trainings: [], saetze: [], profil: [], ...start };
@@ -240,4 +240,22 @@ export default async function (t) {
   const hz2 = highlights({ bestwerte: [], uebungen: [U('E', { topGewicht: 50, topWdh: 10 }, { topGewicht: 47.5, topWdh: 12 }), U('F', { topGewicht: 20, topWdh: 12 }, { topGewicht: 20, topWdh: 10 }), U('G', { topGewicht: 20, topWdh: 8 }, { topGewicht: 20, topWdh: 10 })] });
   t.gleich(hz2.map((x) => x.name), ['E', 'F'], 'Steigerungen statt Bestwerte, Rückgang nicht');
   t.gleich(highlights({ bestwerte: [], uebungen: [] }), [], 'keine Highlights');
+
+  {
+    // nachträgliches Beenden eines offenen Trainings von gestern
+    const db = fakeDb();
+    const st = new Date(2026, 10, 28, 18, 0);
+    const tr = await startTraining(db, null, {}, st);
+    await speichereSatz(db, { training: tr, uebung_id: 'a', reihenfolge: 0, typ: 'arbeit', nr: 1, gewicht: 50, wdh: 10, jetzt: new Date(2026, 10, 28, 18, 40) });
+    const heute = new Date(2026, 10, 29, 9, 0);
+    const o = await offenesFruehereTraining(db, '2026-11-29', heute);
+    t.gleich([o?.training.id === tr.id, o?.dauerMin], [true, 40], 'offen von gestern: Dauer = letzter Satz − Start');
+    await beendeTraining(db, tr, heute, o.dauerMin);
+    t.gleich([tr.minuten, new Date(tr.ende).getHours(), new Date(tr.ende).getMinutes()], [40, 18, 40], 'beendet mit fester Dauer, Ende = Start + Dauer');
+    t.gleich(await offenesFruehereTraining(db, '2026-11-29', heute), null, 'danach nichts mehr offen');
+    t.gleich(dauerBisLetztemSatz(tr, []), 1, 'ohne Sätze mind. 1 min');
+    const tr2 = await startTraining(db, null, {}, new Date(2026, 10, 29, 9, 0));
+    await beendeTraining(db, tr2, new Date(2026, 10, 29, 16, 0));
+    t.gleich(tr2.minuten, 120, 'normales Beenden: Deckel 120');
+  }
 }

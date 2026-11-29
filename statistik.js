@@ -123,7 +123,7 @@ export function baueTage(roh, datumListe, heute) {
     const vorher = [1, 2, 3, 4, 5, 6, 7].map((i) => tw.get(calc.addTage(datum, -i))).filter(Boolean);
     const readiness = calc.readiness(t || {}, vorher);
     const summe = calc.summeMahlzeiten(mz);
-    const trMin = tr.reduce((s, x) => s + (x.minuten || 0), 0);
+    const trMin = calc.trainingsSumme(tr);
     const zukunft = datum > heute;
     const ziele = roh.profil && messung && !zukunft
       ? calc.tagesziele({ profil: roh.profil, messung, tag: t || {}, trainings: tr, datum, readiness: readiness.ampel })
@@ -502,4 +502,51 @@ export function bedingungText(wenn) {
     return { '<': `nur unter ${n} Schritten`, '<=': `nur bis ${n} Schritte`, '>': `nur über ${n} Schritten`, '>=': `nur ab ${n} Schritten` }[m[1]];
   }
   return 'nur unter einer Bedingung';
+}
+
+// ---------------------------------------------------------------- Wochenbericht (KURKONTEXT) und Schlafkonsistenz
+const fenster7 = (tage, heute, n = 7) => {
+  const von = calc.addTage(heute, -(n - 1));
+  return tage.filter((t) => t.datum >= von && t.datum <= heute);
+};
+
+/**
+ * Schlafkonsistenz: Standardabweichung der Schlafdauer (min) der letzten 7 Tage (ab 4 Nächten).
+ * Keine Bett-/Aufwachzeiten vorhanden, daher nur die Dauer. < 30 min gleichmäßig, < 60 etwas schwankend, sonst unregelmäßig.
+ * -> { sdMin, n, einordnung: 'gleichmaessig'|'schwankend'|'unregelmaessig', text } | null
+ */
+export function schlafKonsistenz(tage = [], heute, n = 7) {
+  const werte = fenster7(tage, heute, n).map((t) => num(t.schlaf)).filter((v) => v != null && v > 0);
+  if (werte.length < 4) return null;
+  const sdMin = Math.round(sdev(werte));
+  const einordnung = sdMin < 30 ? 'gleichmaessig' : sdMin < 60 ? 'schwankend' : 'unregelmaessig';
+  const text = { gleichmaessig: 'gleichmäßig', schwankend: 'etwas schwankend', unregelmaessig: 'unregelmäßig' }[einordnung];
+  return { sdMin, n: werte.length, einordnung, text };
+}
+
+/**
+ * Wochenbericht der letzten 7 Tage bis heute für den KURKONTEXT. Nur vorhandene Werte, sonst null.
+ * tage: baueTage-Ergebnis; trend: ewma-Punkte (kg); volumen: gym.wochenVolumen; umfang: umfangKennzahlen
+ */
+export function wochenBericht({ tage = [], trend = [], volumen = [], umfang = null, heute }) {
+  const w = fenster7(tage, heute);
+  const abgeschlossen = w.filter((t) => t.datum < heute && t.hatDaten);
+  const schlaf = w.map((t) => num(t.schlaf)).filter((v) => v != null && v > 0);
+  const eiw = abgeschlossen.filter((t) => t.protein != null);
+  const zielW = eiw.map((t) => t.proteinZiel).filter((v) => v != null);
+  const stim = w.map((t) => num(t.stimmung)).filter((v) => v != null);
+  const en = w.map((t) => num(t.energie)).filter((v) => v != null);
+  const tempo = tempoProWoche(trend);
+  const tr = trefferTage(abgeschlossen);
+  const r1 = (v) => (v == null ? null : Math.round(v * 10) / 10);
+  return {
+    tempoKg: tempo == null ? null : Math.round(tempo * 100) / 100,
+    saetze: volumen.filter((m) => m.ist > 0).map((m) => ({ label: m.label, ist: r1(m.ist) })),
+    schlafH: schlaf.length >= 2 ? r1(mittel(schlaf) / 60) : null,
+    protein: eiw.length ? { ist: Math.round(mittel(eiw.map((t) => t.protein))), ziel: zielW.length ? Math.round(mittel(zielW)) : null, n: eiw.length } : null,
+    treffer: tr.von ? tr : null,
+    stimmung: stim.length ? { wert: r1(mittel(stim)), n: stim.length } : null,
+    energie: en.length ? { wert: r1(mittel(en)), n: en.length } : null,
+    verhaeltnis: umfang?.verhaeltnis?.bis ?? null,
+  };
 }

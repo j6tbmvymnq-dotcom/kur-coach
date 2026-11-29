@@ -6,6 +6,7 @@ import { ladeTag, slotStarts, zuWenigWarnung, ZIEL_TRAINING_MIN, naechsteVorlage
 import * as db from '../db.js';
 import { schritteSheet, wiegenSheet, kurlogSheet, tagesstartKopieren, mahlzeitSheet, checkinSheet, sheet, fuss, feld, zahlInput } from './sheet.js';
 import * as freizeit from './freizeit.js';
+import { nachKurKarte } from './nachkur.js';
 
 /** Ring; mit onclick wird der ganze Ring eine Tipp-Fläche */
 function ring({ wert, ziel, farbe, label, gross, klein, onclick }) {
@@ -43,7 +44,7 @@ function zeitleiste(d, starts) {
   for (const t of d.trainings) {
     let min = null, zeit = null;
     if (t.start) { const dt = new Date(t.start); if (!isNaN(dt)) { min = dt.getHours() * 60 + dt.getMinutes(); zeit = hhmm(dt); } }
-    eintraege.push({ min, art: t.art === 'sauna' ? 'sauna' : 'training', titel: t.titel || t.art || 'Training', sub: [t.minuten ? `${t.minuten} min` : null, t.kcal_watch ? `${t.kcal_watch} kcal` : null, t.quelle === 'apple-health' ? 'Health' : null].filter(Boolean).join(' · '), zeit });
+    eintraege.push({ min, art: t.art === 'sauna' ? 'sauna' : 'training', titel: t.titel || t.art || 'Training', sub: [calc.trainingNichtBeendet(t) ? 'nicht beendet' : calc.trainingMinuten(t) ? `${calc.trainingMinuten(t)} min` : null, t.kcal_watch ? `${t.kcal_watch} kcal` : null, t.quelle === 'apple-health' ? 'Health' : null].filter(Boolean).join(' · '), zeit });
   }
   for (const m of d.mahlzeiten) {
     eintraege.push({ min: calc.zeitZuMin(m.zeit), art: 'essen', titel: m.beschreibung || m.typ || 'Mahlzeit', sub: m.kcal != null ? `${zf(calc.zahl(m.kcal))} kcal` : '', zeit: m.zeit?.slice(0, 5) });
@@ -218,6 +219,8 @@ export async function render(el) {
   rechts.append(h('div', { class: 'karte' }, h('h2', { class: 'klein-titel' }, 'Zeitleiste heute'), zeitleiste(d, starts)));
 
   try { const m = await morgenKarte(d); if (m) rechts.append(m); } catch { /* Ausblick optional */ }
+
+  try { const nk = await nachKurKarte(d); if (nk) rechts.append(nk); } catch { /* optional */ }
 
   // Freizeit-Tipp nur, wenn die Logik etwas Zukünftiges liefert (tippFuerHeute bevorzugt, sonst tipp)
   let tipp = null;

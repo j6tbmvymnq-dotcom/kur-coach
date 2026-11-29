@@ -292,13 +292,35 @@ export async function speichereSatz(db, { training, uebung_id, reihenfolge, typ,
   });
 }
 
-export async function beendeTraining(db, training, jetzt = new Date()) {
-  const start = trainingZeit(training);
-  const minuten = Math.max(1, Math.round((jetzt.getTime() - start) / 60000));
-  const row = await db.patch('trainings', training.id, { ende: jetzt.toISOString(), minuten });
-  training.ende = jetzt.toISOString();
+/** Dauer (min) beim Beenden: Zeit seit Start, höchstens MAX_LAUF_MIN, mindestens 1 */
+export function beendeDauer(training, jetzt = new Date()) {
+  return Math.min(calc.MAX_LAUF_MIN, Math.max(1, Math.round((jetzt.getTime() - trainingZeit(training)) / 60000)));
+}
+
+/** dauerMin: feste Dauer (z. B. nachträgliches Beenden); Ende = Start + Dauer */
+export async function beendeTraining(db, training, jetzt = new Date(), dauerMin = null) {
+  const minuten = dauerMin != null ? Math.min(calc.MAX_LAUF_MIN, Math.max(1, Math.round(dauerMin))) : beendeDauer(training, jetzt);
+  const ende = new Date(dauerMin != null || minuten === calc.MAX_LAUF_MIN ? trainingZeit(training) + minuten * 60000 : jetzt.getTime()).toISOString();
+  const row = await db.patch('trainings', training.id, { ende, minuten });
+  training.ende = ende;
   training.minuten = minuten;
   return row;
+}
+
+/** Offenes App-Krafttraining von einem früheren Tag (neuestes) samt Dauer bis zum letzten erledigten Satz */
+export async function offenesFruehereTraining(db, heute = calc.isoDatum(), jetzt = new Date()) {
+  const alle = await db.all('trainings', (t) => calc.trainingNichtBeendet(t, jetzt) && t.datum < heute);
+  const t = alle.sort((a, b) => trainingZeit(b) - trainingZeit(a))[0];
+  if (!t) return null;
+  const saetze = await db.all('saetze', (s) => s.training_id === t.id);
+  return { training: t, dauerMin: dauerBisLetztemSatz(t, saetze) };
+}
+
+/** Dauer = letzter erledigter Satz − Start, mind. 1 min, max. MAX_LAUF_MIN */
+export function dauerBisLetztemSatz(training, saetze = []) {
+  const zeiten = saetze.filter((s) => !s.geloescht && s.erledigt_at).map((s) => Date.parse(s.erledigt_at)).filter((x) => !isNaN(x));
+  if (!zeiten.length) return 1;
+  return Math.min(calc.MAX_LAUF_MIN, Math.max(1, Math.round((Math.max(...zeiten) - trainingZeit(training)) / 60000)));
 }
 
 // ---------------------------------------------------------------- Zusammenfassung / Text
@@ -330,7 +352,7 @@ export function zusammenfassung(training, saetzeHeute, hist, katalogMap, plan = 
     };
     return { id, name: u.name, uebung: u, saetze: s, heute: z(s), letzte: letzte ? z(letzte) : null };
   });
-  const minuten = training.minuten ?? (training.ende ? Math.max(1, Math.round((Date.parse(training.ende) - trainingZeit(training)) / 60000)) : null);
+  const minuten = calc.trainingMinuten(training);
   return { minuten, anzahlSaetze: arb.length, volumen, bestwerte, uebungen };
 }
 

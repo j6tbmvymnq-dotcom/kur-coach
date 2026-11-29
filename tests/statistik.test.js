@@ -1,4 +1,4 @@
-import { achsenTage, gesamtAchseMoeglich, umfangReihe, umfangKennzahlen, muskelkaterText, feedbackText, bedingungText, zeitraum, datenListe, baueTage, ewma, tempoProWoche, trefferTage, streakTage, besterTag, vergleich, wochenvergleich,
+import { schlafKonsistenz, wochenBericht, achsenTage, gesamtAchseMoeglich, umfangReihe, umfangKennzahlen, muskelkaterText, feedbackText, bedingungText, zeitraum, datenListe, baueTage, ewma, tempoProWoche, trefferTage, streakTage, besterTag, vergleich, wochenvergleich,
   kraftReihen, saetzeProTag, wochenSaetze, kraftTag, rekorde, meilensteine, meilensteinTage, baseline, nachDatum } from '../statistik.js';
 import { baueHistorie } from '../gym.js';
 
@@ -169,4 +169,22 @@ export default async function (t) {
   t.gleich(bedingungText('keine_aerztliche_sperre'), 'nur ohne ärztliche Sperre', 'keine_aerztliche_sperre');
   t.gleich(bedingungText('irgendwas_neues'), 'nur unter einer Bedingung', 'unbekannt zeigt keinen Rohschlüssel');
   t.gleich(bedingungText(null), '', 'leer');
+
+  {
+    // Wochenbericht und Schlafkonsistenz
+    const mk = (datum, o = {}) => ({ datum, hatDaten: true, schlaf: null, protein: null, proteinZiel: null, anzahl: 0, stimmung: null, energie: null, ...o });
+    const tg = [mk('2026-11-23', { schlaf: 420, protein: 150, proteinZiel: 170, anzahl: 3 }), mk('2026-11-24', { schlaf: 480, protein: 170, proteinZiel: 170, anzahl: 4, stimmung: 4, energie: 3 }),
+      mk('2026-11-25', { schlaf: 450, protein: 160, proteinZiel: 170, anzahl: 2, stimmung: 3, energie: 4 }), mk('2026-11-26', { schlaf: 440 }), mk('2026-11-29', { protein: 20, proteinZiel: 170, anzahl: 0 })];
+    const k = schlafKonsistenz(tg, '2026-11-29');
+    t.gleich([k.n, k.sdMin, k.einordnung], [4, 25, 'gleichmaessig'], 'Schlafkonsistenz: SD 25 min = gleichmäßig');
+    t.gleich(schlafKonsistenz([mk('2026-11-28', { schlaf: 400 }), mk('2026-11-27', { schlaf: 500 })], '2026-11-29'), null, 'unter 4 Nächten keine Kennzahl');
+    t.gleich(schlafKonsistenz([300, 480, 400, 520].map((v, i) => mk(`2026-11-2${i + 6}`, { schlaf: v })), '2026-11-29').einordnung, 'unregelmaessig', 'SD ≥ 60 = unregelmäßig');
+    const trend = [0, 1, 2, 3, 4, 5].map((i) => ({ datum: `2026-11-2${i + 4}`, wert: 80, trend: 80 - i * 0.1 }));
+    const wb = wochenBericht({ tage: tg, trend, volumen: [{ label: 'Brust', ist: 8 }, { label: 'Bizeps', ist: 0 }], umfang: { verhaeltnis: { bis: 1.41 } }, heute: '2026-11-29' });
+    t.nahe(wb.tempoKg, -0.7, 0.01, 'Wochenbericht: Tempo kg/Woche');
+    t.gleich([wb.schlafH, wb.protein, wb.treffer, wb.saetze, wb.verhaeltnis], [7.5, { ist: 160, ziel: 170, n: 3 }, { treffer: 2, von: 4 }, [{ label: 'Brust', ist: 8 }], 1.41], 'Wochenbericht: Ø Schlaf, Protein ohne heute, Treffer, Sätze, Verhältnis');
+    t.gleich([wb.stimmung, wb.energie], [{ wert: 3.5, n: 2 }, { wert: 3.5, n: 2 }], 'Wochenbericht: Check-in-Ø');
+    const leer = wochenBericht({ tage: [], trend: [], heute: '2026-11-29' });
+    t.gleich([leer.tempoKg, leer.schlafH, leer.protein, leer.treffer, leer.stimmung, leer.verhaeltnis, leer.saetze], [null, null, null, null, null, null, []], 'Wochenbericht ohne Daten: alles leer');
+  }
 }

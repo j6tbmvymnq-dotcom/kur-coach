@@ -370,6 +370,23 @@ export function kurkontext(s = {}) {
     const vh = !fehlt(u.verhaeltnis) ? ` | schulter/taille ${dez(u.verhaeltnis, 2)}` : '';
     zeilen.push(`umfaenge_cm (${txtOderStrich(u.datum)}): schulter ${dez(u.schulter, 1)} | brust ${dez(u.brust, 1)} | taille ${dez(u.taille, 1)} | arm ${dez(u.arm, 1)}${vh}`);
   }
+  const wo = s.woche;
+  if (wo) {
+    const zl = [];
+    if (!fehlt(wo.tempoKg)) zl.push(`gewichtstrend ${wo.tempoKg > 0 ? '+' : ''}${dez(wo.tempoKg, 2)} kg/Woche (EWMA)`);
+    if (Array.isArray(wo.saetze) && wo.saetze.length) zl.push(`harte_saetze (Kalenderwoche, Richtwert 10-20): ${wo.saetze.map(m => `${m.label} ${dez(m.ist, 1)}`).join(' | ')}`);
+    const k1 = [];
+    if (!fehlt(wo.schlafH)) k1.push(`schlaf Ø ${dez(wo.schlafH, 1)} h`);
+    if (wo.protein && !fehlt(wo.protein.ist)) k1.push(`protein Ø ${ganz(wo.protein.ist)}${fehlt(wo.protein.ziel) ? '' : `/${ganz(wo.protein.ziel)}`} g`);
+    if (wo.treffer) k1.push(`tage_mit_treffer ${ganz(wo.treffer.treffer)}/${ganz(wo.treffer.von)}`);
+    if (k1.length) zl.push(k1.join(' | '));
+    const k2 = [];
+    if (wo.stimmung) k2.push(`stimmung Ø ${dez(wo.stimmung.wert, 1)}/5 (n=${wo.stimmung.n})`);
+    if (wo.energie) k2.push(`energie Ø ${dez(wo.energie.wert, 1)}/5 (n=${wo.energie.n})`);
+    if (k2.length) zl.push('checkin: ' + k2.join(' | '));
+    if (!fehlt(wo.verhaeltnis)) zl.push(`schulter/taille ${dez(wo.verhaeltnis, 2)}`);
+    if (zl.length) zeilen.push('woche (7 Tage):', ...zl.map(x => '- ' + x));
+  }
   const c = s.checkin;
   if (c && ['stimmung', 'energie', 'hunger', 'muskelkater', 'gut'].some(k => !fehlt(c[k]))) {
     zeilen.push(`abend_checkin (${txtOderStrich(c.datum)}): stimmung ${ganz(c.stimmung)}/5 | energie ${ganz(c.energie)}/5 | hunger ${ganz(c.hunger)}/5 | muskelkater ${txtOderStrich(c.muskelkater)} | gute_sache: ${txtOderStrich(c.gut)}`);

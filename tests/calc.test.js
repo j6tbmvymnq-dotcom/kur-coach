@@ -354,4 +354,21 @@ export default function (t) {
     t.gleich(f, { stimmung_1_5: 4, notiz: 'Sonne', extra: { x: 1, energie_abend: 3, muskelkater: 'leicht' } }, 'checkinFelder: gültig, extra gemergt, Hunger 7 verworfen');
     t.gleich(C.checkinFelder({ muskelkater: 'quatsch' }), {}, 'checkinFelder: nichts Gültiges = leer');
   }
+
+  {
+    // Trainingsdauer: Deckel, nicht beendet
+    const jetzt = new Date(2026, 10, 29, 20, 0);
+    const lokal = (d, h, m) => new Date(2026, 10, d, h, m).toISOString();
+    const offenHeute = { art: 'kraft', datum: '2026-11-29', start: lokal(29, 15, 0), quelle: 'app' };
+    t.gleich(C.trainingMinuten(offenHeute, jetzt), 120, 'laufend heute: Deckel 120 min (5 h seit Start)');
+    t.gleich(C.trainingMinuten({ ...offenHeute, start: lokal(29, 19, 30) }, jetzt), 30, 'laufend heute: 30 min');
+    const offenGestern = { art: 'kraft', datum: '2026-11-28', start: lokal(28, 18, 0), quelle: 'app' };
+    t.gleich(C.trainingMinuten(offenGestern, jetzt), null, 'gestern ohne Ende: null');
+    t.wahr(C.trainingNichtBeendet(offenGestern, jetzt) && !C.trainingNichtBeendet(offenHeute, jetzt), 'nicht beendet nur bei früherem Tag');
+    t.gleich(C.trainingMinuten({ art: 'kraft', datum: '2026-11-28', minuten: 55, ende: lokal(28, 19, 0), start: lokal(28, 18, 5) }, jetzt), 55, 'beendet: gespeicherte Dauer');
+    t.gleich(C.trainingMinuten({ art: 'kraft', datum: '2026-11-28', minuten: 1400, ende: lokal(29, 17, 0), start: lokal(28, 18, 0), quelle: 'app' }, jetzt), 120, 'über Mitternacht beendet: 120');
+    t.gleich(C.trainingMinuten({ art: 'kraft', datum: '2026-11-29', minuten: 596, ende: lokal(29, 21, 0), start: lokal(29, 11, 0), quelle: 'app' }, jetzt), 120, 'am selben Tag spät beendet (596 min): 120');
+    t.gleich(C.trainingMinuten({ art: 'rad', datum: '2026-11-28', minuten: 200 }, jetzt), 200, 'andere Arten unverändert');
+    t.gleich(C.trainingsSumme([offenGestern, { art: 'rad', minuten: 40 }, { minuten: 20 }], jetzt), 60, 'Summe: nicht beendet zählt 0');
+  }
 }

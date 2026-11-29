@@ -651,5 +651,29 @@
         }
       ]
     }
+  },
+  "heimplan": {
+    "heim-a": {
+      "name": "Ganzkörper A",
+      "uebungen": [
+        { "id": "beinpresse", "saetze": 3 },
+        { "id": "schraegbankdruecken-kh", "saetze": 3 },
+        { "id": "latzug", "saetze": 3 },
+        { "id": "seitheben-kh", "saetze": 3 },
+        { "id": "beinbeuger-sitzend", "saetze": 2 },
+        { "id": "bizeps-kabel", "saetze": 2 }
+      ]
+    },
+    "heim-b": {
+      "name": "Ganzkörper B",
+      "uebungen": [
+        { "id": "hackenschmidt-kniebeuge", "saetze": 3 },
+        { "id": "brustpresse-maschine", "saetze": 3 },
+        { "id": "rudern-sitzend-kabel", "saetze": 3 },
+        { "id": "seitheben-kh", "saetze": 3 },
+        { "id": "rumaenisches-kreuzheben-kh", "saetze": 2 },
+        { "id": "trizeps-kabel", "saetze": 2 }
+      ]
+    }
   }
 }

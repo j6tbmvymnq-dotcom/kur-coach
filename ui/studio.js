@@ -123,10 +123,21 @@ async function zeigeStart(S) {
     plan?.stand ? h('p', { class: 'muted' }, `Plan angepasst am ${datumDe(plan.stand.slice(0, 10))}` + (letzteAenderung?.aenderungen?.length ? ': ' + letzteAenderung.aenderungen.join(' · ') : '')) : null,
     plan?.stand ? h('button', { type: 'button', class: 'btn klein', onclick: zuruecksetzen }, 'Grundplan wiederherstellen') : null);
 
+  let offen = null;
+  try { offen = await gym.offenesFruehereTraining(d); } catch { offen = null; }
+  const offenKarte = offen ? h('div', { class: 'warnung-box', role: 'alert' }, h('span', { html: icon('alert', 22) }),
+    h('div', null,
+      h('p', null, `Training vom ${datumDe(offen.training.datum)} nicht beendet`),
+      h('button', { type: 'button', class: 'btn', onclick: async () => {
+        try { await gym.beendeTraining(d, offen.training, new Date(), offen.dauerMin); toast('Training beendet'); zeigeStart(S); }
+        catch (e) { toast('Beenden fehlgeschlagen: ' + fehlerText(e)); }
+      } }, 'Jetzt beenden'))) : null;
+
   let rot = false;
   try { rot = (await ladeReadiness()).ampel === 'rot'; } catch { rot = false; }
   const seite = h('div', { class: 'spalte' },
     h('h1', { class: 'titel gross' }, 'Studio'),
+    offenKarte,
     rot ? h('div', { class: 'warnung-box', role: 'alert' }, h('span', { html: icon('alert', 22) }),
       h('p', null, 'Readiness rot: heute lieber locker. Die Vorschläge haben einen Satz weniger je Übung.')) : null,
     h('div', { class: 'karte' },
@@ -140,7 +151,7 @@ async function zeigeStart(S) {
       letzte.length
         ? h('ul', { class: 'edit-liste' }, ...letzte.map((t) => h('li', { class: 'letzte-zeile' },
           h('span', null, datumDe(t.datum)), h('strong', null, t.titel || 'Kraft'),
-          h('span', { class: 'muted' }, t.minuten ? `${t.minuten} min` : ''))))
+          h('span', { class: 'muted' }, calc.trainingMinuten(t) ? `${calc.trainingMinuten(t)} min` : ''))))
         : h('p', { class: 'leer' }, 'Noch keine Krafteinheit.')),
     planLink);
   S.zeige(seite);

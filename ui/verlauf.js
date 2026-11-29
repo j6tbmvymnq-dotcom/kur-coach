@@ -427,11 +427,14 @@ function erholung() {
   const satz = vS.aktuell != null && vS.vorher != null
     ? `Letzte 7 Tage (${dk(calc.addTage(CTX.heute, -6))}–${dk(CTX.heute)}): Ø Schlaf ${stdText(vS.aktuell)}, davor ${stdText(vS.vorher)}${vH.aktuell != null && vH.vorher != null ? `. Ø HRV ${zf(vH.aktuell)} ms (davor ${zf(vH.vorher)})` : ''}${vR.aktuell != null && vR.vorher != null ? `, Ø Ruhepuls ${zf(vR.aktuell)} (davor ${zf(vR.vorher)})` : ''}.`
     : null;
+  const sk = st.schlafKonsistenz(CTX.alle, CTX.heute);
   return karte('Erholung', [
     [stdText(mittel(t.map((x) => x.schlaf))), 'Ø Schlaf'], [zf(mittel(t.map((x) => x.hrv))), 'Ø HRV (ms)'], [zf(mittel(t.map((x) => x.ruhepuls))), 'Ø Ruhepuls'],
+    ...(sk ? [[`± ${sk.sdMin} min`, 'Streuung']] : []),
   ], [h('h3', { class: 'chart-titel' }, 'Schlaf'), cS,
     legende([['var(--violett)', 'tief'], ['var(--blau)', 'REM'], ['var(--grau)', 'übrige'], ['var(--accent)', 'Ampel gut'], ['var(--orange)', 'gebremst'], ['var(--rot)', 'Erholung zuerst']]),
-    ...(hrv || []), ...(rp || [])], satz);
+    ...(hrv || []), ...(rp || []),
+    ...(sk ? [h('p', { class: 'muted klein-text' }, `Schlafdauer-Streuung der letzten ${sk.n} Nächte: ${sk.sdMin} min, ${sk.text} (unter 30 min = gleichmäßig). Bettzeiten liegen nicht vor, daher nur die Dauer.`)] : [])], satz);
 }
 
 // ---------------------------------------------------------------- Kraft
@@ -536,7 +539,7 @@ function detail(datum) {
     zeile('Schritte', t.schritte == null ? '–' : zf(t.schritte)),
     t.distanz != null ? zeile('Distanz', `${zf1(t.distanz)} km`) : null,
     t.aktiveKcal != null ? zeile('Aktive kcal', zf(t.aktiveKcal)) : null,
-    t.trainings.length ? h('ul', { class: 'd-liste' }, t.trainings.map((tr) => h('li', null, h('span', { class: 'd-punkt', style: `background:${ART_FARBE(tr.art)}` }), h('span', { class: 'd-text' }, tr.titel || tr.art || 'Training'), h('span', { class: 'muted d-wert' }, tr.minuten ? `${tr.minuten} min` : ''),
+    t.trainings.length ? h('ul', { class: 'd-liste' }, t.trainings.map((tr) => h('li', null, h('span', { class: 'd-punkt', style: `background:${ART_FARBE(tr.art)}` }), h('span', { class: 'd-text' }, tr.titel || tr.art || 'Training'), h('span', { class: 'muted d-wert' }, calc.trainingNichtBeendet(tr) ? 'nicht beendet' : calc.trainingMinuten(tr) ? `${calc.trainingMinuten(tr)} min` : ''),
       (() => { const fb = st.feedbackText(st.extraObj(tr)?.feedback); return fb ? h('span', { class: 'muted d-fb' }, fb) : null; })()))) : null,
     kr.length ? h('ul', { class: 'd-liste' }, kr.map((u) => h('li', null, u.pr ? h('span', { html: sternSvg(16) }) : h('span', { class: 'd-punkt', style: 'background:var(--violett)' }),
       h('span', { class: 'd-text' }, u.name), h('span', { class: 'muted d-wert' }, `${u.saetze} Sätze, bester ${zf1(u.bester.gewicht)} kg x ${u.bester.wdh}`)))) : null));

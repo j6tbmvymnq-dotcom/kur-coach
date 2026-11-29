@@ -124,6 +124,13 @@ export default function (t) {
     t.wahr(kk.includes('plan_heute: 10:00 Kraft [2026-11-27-1000-kraft]'), 'kurkontext: Termin mit id und kurzer Zeit');
     t.wahr(kk.includes('plan_morgen: –'), 'kurkontext: leerer plan_morgen');
   }
+  {
+    const kk = kurkontext({ tag: 5, kurTage: 21, datum: '2026-11-29', profil: {}, ziele: {}, woche: { tempoKg: -0.35, saetze: [{ label: 'Brust', ist: 8 }], schlafH: 7.5, protein: { ist: 160, ziel: 170, n: 3 }, treffer: { treffer: 2, von: 4 }, stimmung: { wert: 3.5, n: 2 }, energie: null, verhaeltnis: 1.41 } });
+    t.wahr(kk.includes('woche (7 Tage):') && kk.includes('- gewichtstrend -0,35 kg/Woche'), 'kurkontext: Wochenblock mit Tempo');
+    t.wahr(kk.includes('schlaf Ø 7,5 h | protein Ø 160/170 g | tage_mit_treffer 2/4') && kk.includes('checkin: stimmung Ø 3,5/5 (n=2)') && kk.includes('- schulter/taille 1,41'), 'kurkontext: Schlaf/Protein/Treffer/Check-in/Verhältnis');
+    t.wahr(!kurkontext({ tag: 5, datum: '2026-11-29', woche: { tempoKg: null, saetze: [] } }).includes('woche'), 'kurkontext: leere Woche = kein Block');
+    t.wahr(kk.split(String.fromCharCode(10)).filter((x) => x.startsWith('- ')).length <= 6, 'Wochenblock kompakt');
+  }
   return uebernehmen(n, fakeDb).then(async anzahl => {
     t.gleich(anzahl, 7, 'uebernehmen gibt Anzahl zurück');
     t.wahr(log.some(l => l[0] === 'patch' && l[1] === 'tageswerte' && l[2] === '2026-11-29'), 'tageswerte per patch(datum)');
@@ -171,4 +178,5 @@ export default function (t) {
     await uebernehmen({ tageswerte: [{ datum: '2026-11-29', schritte: 100, extra: { quelle_x: 1 } }] }, db2);
     t.gleich(spei2.tageswerte['2026-11-29'].extra, { muskelkater: 'leicht', quelle_x: 1 }, 'uebernehmen: tageswerte.extra gemergt statt ersetzt');
   });
+
 }
