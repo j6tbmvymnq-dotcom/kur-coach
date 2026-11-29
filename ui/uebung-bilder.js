@@ -441,40 +441,44 @@ const HAENGT = LEN.oa + LEN.ua - 0.1;
 
 // 21 Face Pulls
 {
-  const H = [96, 93], R = -92, A = [100, 133], g0 = [125, 57], ell1 = [87, 47], g1 = [104, 50], rolle = [152, 34];
+  const H = [96, 93], R = -92, A = [100, 133], g0 = [125, 57], ell1 = [87, 43], g1 = [112, 47], rolle = [152, 34];
   D['face-pulls'] = {
     text: 'Seil an der hohen Rolle, Seilenden zur Stirn ziehen, Ellbogen hoch und nach hinten.',
     start: { h: H, r: R, hand: g0, fuss: A }, ende: { h: H, r: R, armP: [ell1, g1], fuss: A },
     kontakte: [['s', 'hand', g0], ['e', 'hand', g1], ['s', 'fuss', A], ['e', 'fuss', A]],
-    boden: ['fuss'], geistOp: 0.7,
+    boden: ['fuss'], geistOp: 0.9,
     geraet: () => Lg([156, 24], [156, F], 3) + Lg([152, 28], [156, 28], 3) + Ci(rolle, 4) + Lg(rolle, g0, 1.8) + Griff(g0) + geist(Lg(rolle, g1, 1.8) + Griff(g1)) + Bo(),
-    pfeil: () => [[[g0[0] - 2, g0[1] + 12], [g1[0] + 8, g1[1] + 12], 0]],
+    pfeil: () => [[[128, 66], [118, 58], 0]],
   };
 }
 
 // 22 Bizeps Kabel
 {
-  const H = [96, 93], R = -92, A = [100, 133], g0 = [99, 91.6], g1 = so(H, R, 9, 5), rolle = [146, 126];
+  const H = [96, 93], R = -92, A = [100, 133], rolle = [146, 126];
+  const sc = schulter(H, R), ha = (a1, a2) => plus(plus(sc, a1, LEN.oa), a2, LEN.ua);
+  const g0 = ha(88, 86), g1 = ha(78, -42), el = plus(sc, 80, LEN.oa);
   D['bizeps-kabel'] = {
     text: 'Aufrecht stehen, Ellbogen am Körper, Griff aus der Streckung zur Schulter hochbeugen.',
-    start: { h: H, r: R, hand: g0, fuss: A }, ende: { h: H, r: R, hand: g1, fuss: A },
+    start: { h: H, r: R, arm: [88, 86], fuss: A }, ende: { h: H, r: R, arm: [78, -42], fuss: A },
     kontakte: [['s', 'hand', g0], ['e', 'hand', g1], ['s', 'fuss', A], ['e', 'fuss', A]],
     boden: ['fuss'],
     geraet: () => Lg([152, 60], [152, F], 3) + Ci(rolle, 4) + Lg(rolle, g0, 1.8) + Griff(g0) + geist(Lg(rolle, g1, 1.8) + Griff(g1)) + Bo(),
-    pfeil: () => [[[g0[0] + 14, g0[1] - 4], [g1[0] + 12, g1[1] + 2], -14]],
+    pfeil: () => [['bogen', el, 24, 72, -52]],
   };
 }
 
 // 23 Trizeps Kabel
 {
-  const H = [96, 93], R = -88, A = [100, 133], g0 = [113, 76], g1 = [99, 91.9], rolle = [140, 24];
+  const H = [96, 93], R = -88, A = [100, 133], rolle = [140, 24];
+  const sc = schulter(H, R), ha = (a1, a2) => plus(plus(sc, a1, LEN.oa), a2, LEN.ua);
+  const g0 = ha(90, 0), g1 = ha(84, 55), el = plus(sc, 86, LEN.oa);
   D['trizeps-kabel'] = {
     text: 'Aufrecht stehen, Ellbogen am Körper fixieren, Griff von oben nach unten durchstrecken.',
-    start: { h: H, r: R, hand: g0, fuss: A }, ende: { h: H, r: R, hand: g1, fuss: A },
+    start: { h: H, r: R, arm: [90, 0], fuss: A }, ende: { h: H, r: R, arm: [84, 55], fuss: A },
     kontakte: [['s', 'hand', g0], ['e', 'hand', g1], ['s', 'fuss', A], ['e', 'fuss', A]],
     boden: ['fuss'],
     geraet: () => Lg([152, 18], [152, F], 3) + Lg([140, 20], [152, 20], 3) + Ci(rolle, 4) + Lg(rolle, g0, 1.8) + Griff(g0) + geist(Lg(rolle, g1, 1.8) + Griff(g1)) + Bo(),
-    pfeil: () => [[[g0[0] + 10, g0[1] - 4], [g1[0] + 10, g1[1] - 2], 8]],
+    pfeil: () => [['bogen', el, 24, -8, 70]],
   };
 }
 
@@ -488,20 +492,27 @@ const HAENGT = LEN.oa + LEN.ua - 0.1;
     boden: ['fuss'],
     geraet: () => Pd([50, 134], [172, 134], 4) + Bo(),
     pfeil: () => [],
+    halt: (c) => {
+      const p = c.s.p, d = [p.fuss[0] - p.kopf[0], p.fuss[1] - p.kopf[1]], l = Math.hypot(d[0], d[1]), n = [d[1] / l * 14, -d[0] / l * 14];
+      const a = [p.kopf[0] + n[0] * 0 - 2, p.kopf[1] + n[1] - 4], b = [p.fuss[0] + 4, p.fuss[1] + n[1] - 2];
+      const k = [158, 58];
+      return `<path class="ub-pf" d="M${P(a)}L${P(b)}" fill="none" stroke="#4cc38a" stroke-opacity=".75" stroke-width="1.8" stroke-dasharray="4 3.5" stroke-linecap="round"/>`
+        + `<circle class="ub-pf" cx="${k[0]}" cy="${k[1]}" r="10" fill="none" stroke="#4cc38a" stroke-width="2.4"/><path class="ub-pf" d="M${P(k)}L${P([k[0], k[1] - 6.5])}M${P(k)}L${P([k[0] + 4.5, k[1] + 2])}" fill="none" stroke="#4cc38a" stroke-width="2.2" stroke-linecap="round"/>`;
+    },
   };
 }
 
 // 25 Cable Crunch
 {
-  const H = [100, 107], g0 = so(H, -90, -2, -8), g1 = so(H, -10, 9, -9), rolle = [118, 26];
-  const pose = (r, k, g) => ({ h: H, r, k, hand: g, bein: [90, 180], fa: 180 });
+  const H = [100, 107], g0 = so(H, -80, -2, -8), g1 = so(H, 10, 5, -7), rolle = [118, 26];
+  const pose = (r, k, g) => ({ h: H, r, k, hand: g, bein: [78, 180], fa: 180 });
   D['cable-crunch'] = {
     text: 'Aufrecht knien, Seil hinter dem Kopf, Oberkörper nach vorn unten einrollen.',
-    start: pose(-90, -90, g0), ende: pose(-10, 60, g1), geistOp: 0.65,
+    start: pose(-80, -80, g0), ende: pose(10, 80, g1), geistOp: 0.6,
     kontakte: [['s', 'hand', g0], ['e', 'hand', g1]],
     geraet: () => Pd([60, 133], [128, 133], 4) + Lg([150, 20], [150, F], 3) + Lg([118, 20], [150, 20], 3) + Ci(rolle, 4) + Lg(rolle, g0, 1.8) + Griff(g0)
       + geist(Lg(rolle, g1, 1.8) + Griff(g1)) + Bo(),
-    pfeil: () => [[[g0[0] + 14, g0[1] - 6], [g1[0] + 8, g1[1] - 8], 16]],
+    pfeil: () => [['bogen', H, 46, -72, 4]],
   };
 }
 
@@ -592,7 +603,8 @@ export function muskelPunkte(m, b) {
     case 'lat': return [torso(b, 0.6)];
     case 'oberer-ruecken': return [torso(b, 0.78)];
     case 'bizeps': case 'trizeps': return [mitte(p.sch, p.ell)];
-    case 'schulter-vorne': case 'schulter-seitlich': case 'schulter-hinten': return [p.sch];
+    case 'schulter-hinten': { const v = [p.sch[0] - p.hip[0], p.sch[1] - p.hip[1]], l = Math.hypot(v[0], v[1]) || 1; return [[p.sch[0] + v[1] / l * 4, p.sch[1] - v[0] / l * 4 + 1]]; }
+    case 'schulter-vorne': case 'schulter-seitlich': return [p.sch];
     default: return [];
   }
 }
@@ -644,6 +656,7 @@ export function bildSvg(def, name, muskeln) {
   for (const m of (muskeln || [])) {
     for (const q of muskelPunkte(m, c.s)) teile.push(`<circle class="ub-muskel" cx="${r1(q[0])}" cy="${r1(q[1])}" r="4.2" fill="#f0a04b" fill-opacity=".8" stroke="#f0a04b"/>`);
   }
+  if (!c.e && def.halt) teile.push(def.halt(c));
   if (c.e) for (const sp of def.pfeil(c)) teile.push(pfeilSvg(sp));
   const label = `${name}: ${def.text}`;
   return `<svg class="ub-svg" viewBox="${VB.join(' ')}" role="img" aria-label="${esc(label)}" xmlns="http://www.w3.org/2000/svg">${teile.join('')}</svg>`;
