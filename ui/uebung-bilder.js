@@ -365,14 +365,15 @@ const HAENGT = LEN.oa + LEN.ua - 0.1;
 // 16 Seitheben (KH) – Frontansicht
 {
   const H = [100, 92], bein = [[107, 113], [108, 133]];
-  const g0 = [113, 91.5], g1 = [139, 64];
+  const g0 = [113, 90.5], g1 = [140, 58];
   D['seitheben-kh'] = {
     ansicht: 'front', text: 'Aufrecht stehen, Kurzhanteln seitlich bis auf Schulterhöhe anheben, Ellbogen leicht gebeugt.',
     start: { h: H, bein, hand: g0, ev: -1 }, ende: { h: H, bein, hand: g1, ev: -1 },
     kontakte: [['s', 'handR', g0], ['e', 'handR', g1], ['s', 'fussR', [108, 133]], ['s', 'fussL', [92, 133]]],
     boden: ['fussR', 'fussL'],
-    geraet: (c) => Kh(c.s.p.handR) + Kh(c.s.p.handL) + geist(Kh(c.e.p.handR) + Kh(c.e.p.handL)) + Bo(),
-    pfeil: (c) => [[plus(c.s.p.handR, 0, 12), plus(c.e.p.handR, -60, 12), -14], [plus(c.s.p.handL, 180, 12), plus(c.e.p.handL, 240, 12), 14]],
+    geraet: (c) => geist(Kh(c.e.p.handR) + Kh(c.e.p.handL)) + Bo(),
+    vorn: (c) => Kh(c.s.p.handR) + Kh(c.s.p.handL),
+    pfeil: (c) => [['bogen', c.s.p.shR, 36, 78, -8], ['bogen', c.s.p.shL, 36, 102, 188]],
   };
 }
 
@@ -380,14 +381,16 @@ const HAENGT = LEN.oa + LEN.ua - 0.1;
 {
   const H = [100, 100], bein = [[114, 111], [114, 133]];
   const g0 = [123, 41], g1 = [122, 76];
-  const bar = (g, y) => Lg([2 * 100 - g[0] - 7, g[1]], [g[0] + 7, g[1]], 3) + Lg([2 * 100 - g[0] - 7, g[1]], [100, 22], 1.5) + Lg([g[0] + 7, g[1]], [100, 22], 1.5);
+  const bar = (g) => Lg([2 * 100 - g[0] - 7, g[1]], [g[0] + 7, g[1]], 3);
+  const seil = (g) => Lg([2 * 100 - g[0] - 7, g[1]], [100, 22], 1.5) + Lg([g[0] + 7, g[1]], [100, 22], 1.5);
   D.latzug = {
     ansicht: 'front', text: 'Aufrecht sitzen, Oberschenkel unter dem Polster, Stange mit weitem Griff zur oberen Brust herunterziehen.',
     start: { h: H, bein, hand: g0, ev: 1 }, ende: { h: H, bein, hand: g1, ev: 1 },
     kontakte: [['s', 'handR', g0], ['e', 'handR', g1], ['s', 'fussR', [114, 133]]],
     boden: ['fussR', 'fussL'],
-    geraet: () => Lg([100, 18], [100, 22], 3) + Ci([100, 22], 3) + Lg([60, 18], [140, 18], 3) + Pd([88, 108], [112, 108], 6) + Pd([82, 104], [118, 104], 5) + Lg([100, 112], [100, F], 3)
-      + bar(g0) + geist(bar(g1)) + Bo(),
+    geraet: () => Lg([100, 18], [100, 22], 3) + Ci([100, 22], 3) + Lg([60, 18], [140, 18], 3) + Pd([88, 108], [112, 108], 6) + Lg([100, 112], [100, F], 3)
+      + seil(g0) + bar(g0) + geist(bar(g1)) + Bo(),
+    vorn: () => Pd([84, 105], [116, 105], 6) + Lg([84, 105], [84, 96], 2.5) + Lg([116, 105], [116, 96], 2.5),
     pfeil: () => [[[g0[0] + 10, g0[1] + 6], [g1[0] + 10, g1[1] - 6], 0], [[200 - g0[0] - 10, g0[1] + 6], [200 - g1[0] - 10, g1[1] - 6], 0]],
   };
 }
@@ -395,42 +398,44 @@ const HAENGT = LEN.oa + LEN.ua - 0.1;
 // 18 Klimmzug assistiert (Frontansicht)
 {
   const bein = (y) => [[108, y], [108, y + 3]];
-  const g = [119, 28];
-  const pad = (y) => Pd([82, y], [118, y], 8) + Ci([92, y - 6], 2.5, 'ub-gf') + Ci([108, y - 6], 2.5, 'ub-gf');
+  const g = [119, 34], pad = (y) => Pd([84, y], [120, y], 8) + Lg([84, y + 2], [62, y + 2], 3);
   D['klimmzug-assistiert'] = {
     ansicht: 'front', text: 'Hände an die Griffe, Knie auf das Polster, Körper hochziehen bis das Kinn über den Griffen ist.',
-    start: { h: [100, 88], bein: bein(106), hand: g, ev: 1 }, ende: { h: [100, 72], bein: bein(90), hand: g, ev: 1 },
+    start: { h: [100, 94], bein: bein(115), hand: g, ev: 1 }, ende: { h: [100, 66], bein: bein(87), hand: g, ev: 1 },
     kontakte: [['s', 'handR', g], ['e', 'handR', g]],
-    geraet: () => Lg([70, 28], [70, 18], 3) + Lg([130, 28], [130, 18], 3) + Lg([66, 28], [134, 28], 3) + Lg([66, 18], [134, 18], 3)
-      + pad(112) + Lg([100, 116], [100, F], 3) + geist(pad(96)) + Bo(),
-    pfeil: () => [[[142, 98], [142, 52], 0]],
+    geraet: () => Lg([70, 34], [70, 17], 3) + Lg([130, 34], [130, 17], 3) + Lg([66, 34], [134, 34], 3.5)
+      + Lg([62, 124], [62, 50], 3) + Lg([54, F], [72, F], 3) + Pd([76, F - 2], [124, F - 2], 5) + geist(pad(94)) + Bo(),
+    vorn: () => pad(122),
+    pfeil: () => [[[125, 104], [125, 66], 0]],
   };
 }
 
 // 19 Rudern sitzend (Kabel)
 {
-  const H = [74, 106], R = -96, FU = [106, 128], g0 = [99, 79], g1 = [84, 92], rolle = [146, 79];
+  const H = [74, 106], R = -96, FU = [106, 128], g0 = [99, 79], g1 = [79, 93], rolle = [146, 79];
   D['rudern-sitzend-kabel'] = {
     text: 'Aufrecht sitzen, Füße an die Platte, Griff zum Bauch ziehen, Ellbogen eng nach hinten, Schulterblätter zusammen.',
     start: { h: H, r: R, hand: g0, fuss: FU, fa: -80 }, ende: { h: H, r: R, hand: g1, fuss: FU, fa: -80 },
     kontakte: [['s', 'hand', g0], ['e', 'hand', g1], ['s', 'fuss', FU], ['e', 'fuss', FU]],
-    geraet: () => Pd([60, 112], [90, 112], 7) + Lg([75, 116], [75, F], 3) + Lg([111, 112], [111, 134], 3) + Lg([150, 62], [150, F], 3) + Ci(rolle, 4)
+    geraet: () => Pd([60, 112], [90, 112], 7) + Lg([75, 116], [75, F], 3) + Pd([114, 116], [114, 134], 6) + Lg([114, 134], [122, F], 3) + Lg([150, 62], [150, F], 3) + Ci(rolle, 4)
       + Lg(rolle, g0, 1.8) + Griff(g0) + geist(Lg(rolle, g1, 1.8) + Griff(g1)) + Bo(),
-    pfeil: () => [[[g0[0] + 2, g0[1] - 12], [g1[0] + 2, g1[1] - 14], 0]],
+    pfeil: () => [[[138, 98], [100, 98], 0]],
   };
 }
 
 // 20 Iso-Lateral Row (Hammer Strength)
 {
-  const H = [60, 104], R = -78, FU = [88, 131], g0 = [96, 81], g1 = [76, 86], piv = [86, 60];
+  const H = [60, 104], R = -78, FU = [88, 131], g0 = [96, 80], g1 = [78, 84], piv = [126, 66];
+  const gr = (g) => Lg([g[0] - 1, g[1]], [g[0] + 5, g[1]], 4.5);
   D['iso-lateral-row'] = {
     text: 'Brust gegen das Polster, Griffe greifen, beide Ellbogen nach hinten ziehen.',
     start: { h: H, r: R, hand: g0, fuss: FU, fa: -5 }, ende: { h: H, r: R, hand: g1, fuss: FU, fa: -5 },
     kontakte: [['s', 'hand', g0], ['e', 'hand', g1], ['s', 'fuss', FU], ['e', 'fuss', FU]],
     boden: ['fuss'],
-    geraet: () => Pd([48, 110], [76, 110], 7) + Lg([62, 114], [62, F], 3) + Pd([76, 66], [78, 94], 9) + Lg([88, 60], [88, F], 3)
-      + Lg(piv, g0, 2.5) + Griff(g0) + geist(Lg(piv, g1, 2.5) + Griff(g1)) + Bo(),
-    pfeil: () => [[[g0[0] + 2, g0[1] - 14], [g1[0] + 8, g1[1] - 14], 0]],
+    geraet: () => Pd([48, 110], [76, 110], 7) + Lg([62, 114], [62, F], 3) + Lg([126, 56], [126, F], 3) + Lg([80, 98], [100, F], 3) + Lg([100, F], [126, F], 3) + Ci(piv, 3.5, 'ub-gf')
+      + Lg(piv, g0, 3) + gr(g0) + geist(Lg(piv, g1, 3) + gr(g1)) + Bo(),
+    vorn: () => Pd([77, 68], [79, 94], 11),
+    pfeil: () => [[[118, 99], [92, 99], 0]],
   };
 }
 
