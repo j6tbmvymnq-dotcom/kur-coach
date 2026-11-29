@@ -43,11 +43,22 @@ export function messungenAufsteigend(alle) {
     .sort((a, b) => `${a.datum} ${a.zeit || ''}`.localeCompare(`${b.datum} ${b.zeit || ''}`));
 }
 
-/** Letzte Messung mit Gewicht, nüchterne bevorzugt */
+/**
+ * Eine Messung pro Tag (aufsteigend): nüchterne bevorzugt, sonst die früheste des Tages.
+ * So verdrängt eine alte nüchterne Messung keine neueren Waagenwerte ohne Bedingung (z. B. aus Apple Health).
+ */
+export function messungenProTag(alle) {
+  const proTag = new Map();
+  for (const m of messungenAufsteigend(alle)) {
+    const alt = proTag.get(m.datum);
+    if (!alt || (alt.bedingung !== 'nuechtern' && m.bedingung === 'nuechtern')) proTag.set(m.datum, m);
+  }
+  return [...proTag.values()];
+}
+
+/** Letzte Messung mit Gewicht (jüngster Tag, dort nüchterne bevorzugt) */
 export function letzteMessung(alle) {
-  const l = messungenAufsteigend(alle);
-  const nuecht = l.filter((m) => m.bedingung === 'nuechtern');
-  return (nuecht.length ? nuecht : l).at(-1) || null;
+  return messungenProTag(alle).at(-1) || null;
 }
 
 export function slotStarts(einst) {
@@ -127,9 +138,8 @@ export async function baueKurkontext() {
     db.byDatum('termine', calc.addTage(d.datum, 1)),
   ]);
   const sg = calc.summeMahlzeiten(mzG);
-  const sortiert = messungenAufsteigend(d.messungen);
-  const nuecht = sortiert.filter((m) => m.bedingung === 'nuechtern');
-  const reihe = nuecht.length ? nuecht : sortiert;
+  const ab7 = calc.addTage(d.datum, -7);
+  const reihe = messungenProTag(d.messungen).filter((m) => m.datum >= ab7);
   const mitKfa = reihe.filter((m) => m.kfa != null);
   const hinweise = [];
   if (!d.messung) hinweise.push('Noch kein Gewicht erfasst – Kalorienziel kann nicht berechnet werden.');
