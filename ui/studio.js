@@ -70,7 +70,7 @@ export function volumenKarte(vol) {
   return h('div', { class: 'karte' },
     h('div', { class: 'klein-titel' }, 'Volumen diese Woche'),
     vol.length ? h('ul', { class: 'vol-liste' }, ...vol.map(zeile)) : h('p', { class: 'leer' }, 'Noch keine Sätze diese Woche.'),
-    h('p', { class: 'muted klein-text' }, 'Harte Arbeitssätze je Muskel. Soll laut Plan, ohne Plan 10 (Richtwert 10–20).'));
+    h('p', { class: 'muted klein-text' }, 'Arbeitssätze je Muskel, Soll laut Plan.'));
 }
 
 async function zeigeStart(S) {
@@ -97,7 +97,7 @@ async function zeigeStart(S) {
   const vorlagenKnoepfe = keys.map((key) => {
     const v = S.vorlagen[key];
     return h('button', { type: 'button', class: key === naechste ? 'btn primaer gross' : 'btn gross', onclick: () => start(key) },
-      h('span', { html: icon('play', 22) }), ` ${v.name}${key === naechste ? ' – als Nächstes' : ''}`);
+      h('span', { html: icon('play', 22) }), ` ${v.name}`, key === naechste ? h('span', { class: 'start-tag' }, 'Nächstes') : null);
   });
 
   const profil = await d.get('profil', 'me');
@@ -118,7 +118,7 @@ async function zeigeStart(S) {
   const letzteAenderung = plan?.verlauf?.[plan.verlauf.length - 1];
   const planLink = h('details', { class: 'plan-link' },
     h('summary', null, 'Plan prüfen lassen'),
-    h('p', { class: 'muted' }, 'Kopiert alle Trainings, Sätze und Erholungswerte für das Claude-Projekt. Die Antwort (KURLOG mit Plan) unter „KURLOG importieren“ übernehmen.'),
+    h('p', { class: 'muted' }, 'Kopiert Trainings, Sätze und Erholung fürs Claude-Projekt. Antwort unter „KURLOG importieren“ übernehmen.'),
     h('button', { type: 'button', class: 'btn', onclick: exportKopieren }, h('span', { html: icon('copy', 22) }), ' Trainingsdaten kopieren'),
     plan?.stand ? h('p', { class: 'muted' }, `Plan angepasst am ${datumDe(plan.stand.slice(0, 10))}` + (letzteAenderung?.aenderungen?.length ? ': ' + letzteAenderung.aenderungen.join(' · ') : '')) : null,
     plan?.stand ? h('button', { type: 'button', class: 'btn klein', onclick: zuruecksetzen }, 'Grundplan wiederherstellen') : null);
@@ -139,12 +139,12 @@ async function zeigeStart(S) {
     h('h1', { class: 'titel gross' }, 'Studio'),
     offenKarte,
     rot ? h('div', { class: 'warnung-box', role: 'alert' }, h('span', { html: icon('alert', 22) }),
-      h('p', null, 'Readiness rot: heute lieber locker. Die Vorschläge haben einen Satz weniger je Übung.')) : null,
+      h('p', null, 'Readiness rot: heute locker, ein Satz weniger je Übung.')) : null,
     h('div', { class: 'karte' },
       h('div', { class: 'klein-titel' }, 'Training starten'),
       ...vorlagenKnoepfe,
       h('button', { type: 'button', class: 'btn', onclick: () => start(null) }, h('span', { html: icon('plus', 22) }), ' Frei'),
-      h('p', { class: 'muted klein-text' }, 'Auf der Watch „Traditionelles Krafttraining“ starten, dann hier beginnen.')),
+      h('p', { class: 'muted klein-text' }, 'Watch: „Krafttraining“ vorher starten.')),
     volumenKarte(vol),
     h('div', { class: 'karte' },
       h('div', { class: 'klein-titel' }, 'Letzte Krafteinheiten'),

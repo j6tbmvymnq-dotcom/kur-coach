@@ -630,3 +630,61 @@ body.im-training .toast { bottom: calc(var(--sa-bottom) + 100px); }
 .nachkur .nk-anker { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 15px; }
 .nachkur .nk-anker li { display: flex; gap: 10px; align-items: flex-start; }
 .nachkur .nk-anker svg { flex: none; color: var(--accent); margin-top: 2px; }
+
+/* ===== Studio "auf einen Blick": Übungskarte, Grafik-Slot, Info-Knopf, schlanke Satzzeilen (sess-bild, ziel-zeile, info-btn, aufwaerm-zeile, warm-falt, start-tag, info-block) ===== */
+.uebung-kopfzeile { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.uebung-kopfzeile .titel { flex: 1; min-width: 0; }
+.info-btn { position: relative; color: var(--accent); }
+.info-btn.mit-punkt::after { content: ''; position: absolute; top: 8px; right: 8px; width: 9px; height: 9px; border-radius: 50%; background: var(--orange); }
+.sess-bild { display: flex; align-items: center; justify-content: center; height: 120px; overflow: hidden; border-radius: 12px; background: var(--card2); }
+.sess-bild:empty { display: none; }
+.sess-bild > svg, .sess-bild > img, .sess-bild > canvas { max-height: 120px; max-width: 100%; width: auto; height: 100%; }
+.ziel-zeile { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.warn-zeile { display: flex; align-items: center; gap: 8px; font-size: 15px; color: var(--orange); }
+.aufwaerm-zeile { display: flex; align-items: center; gap: 8px; }
+.aufwaerm-zeile .satz.kompakt { flex: 1; min-height: 48px; }
+.satz.kompakt { min-height: 52px; }
+.satz-wert { font-size: 20px; font-weight: 650; color: var(--text); }
+.satz.kompakt.erledigt .satz-wert { color: var(--muted); font-size: 17px; font-weight: 500; }
+.satz.kompakt.erledigt { opacity: .6; min-height: 44px; padding-top: 4px; padding-bottom: 4px; }
+.satz.kompakt.erledigt.warm-falt { opacity: .6; }
+.saetze { gap: 8px; }
+.aktiv-satz { gap: 10px; padding: 12px; }
+.aktiv-satz .stepper { flex-direction: row; align-items: center; gap: 8px; }
+.aktiv-satz .stepper > .feld-label { flex: none; width: 3.2em; font-size: 15px; }
+.aktiv-satz .stepper-reihe { flex: 1; min-width: 0; gap: 8px; }
+.aktiv-satz .stepper-reihe input { min-height: 56px; font-size: 30px; }
+.aktiv-satz .step-btn { width: 56px; min-height: 56px; }
+.aktiv-satz .rir { flex-direction: row; align-items: center; gap: 8px; }
+.aktiv-satz .rir > .feld-label { flex: none; width: 3.2em; font-size: 15px; }
+.aktiv-satz .rir-reihe { flex: 1; gap: 6px; }
+.aktiv-satz .rir-btn { min-height: 44px; font-size: 17px; }
+.aktiv-satz .haken-btn { min-height: 64px; }
+.info-block { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+.info-block p { margin: 0; }
+.start-tag { font-size: 13px; font-weight: 600; padding: 2px 10px; border-radius: 10px; background: rgba(0,0,0,.18); }
+.dehn-karte > summary { min-height: 44px; display: flex; align-items: center; font-weight: 650; cursor: pointer; }
+@media (min-width: 768px) {
+  .sess-bild { height: 220px; }
+  .sess-bild > svg, .sess-bild > img, .sess-bild > canvas { max-height: 220px; }
+}
+
+/* ---- Übungsbilder (ui/uebung-bilder.js) ---- */
+.ub { margin: 0; }
+.ub-svg { display: block; width: 160px; max-width: 100%; height: auto; aspect-ratio: 4 / 3; background: var(--card2); border: 1px solid var(--linie); border-radius: 12px; }
+.ub-gross .ub-svg { width: 240px; }
+@media (min-width: 768px) { .ub-svg { width: 240px; } .ub-gross .ub-svg { width: 320px; } }
+.ub-g { stroke: var(--grau); fill: none; }
+.ub-gd { stroke: var(--grau); fill: none; stroke-dasharray: 3 4; opacity: .6; }
+.ub-gf { stroke: var(--grau); fill: var(--grau); }
+.ub-gp { stroke: var(--muted); fill: none; }
+.ub-p { stroke: var(--grau); opacity: .55; fill: none; }
+.ub-rumpf { stroke: #c9d5ce; }
+.ub-hinten { stroke: #b8c6bf; }
+.ub-glied, .ub-arm { stroke: var(--text); }
+.ub-hinten { opacity: .85; }
+.ub-kopf { fill: var(--text); }
+.ub-geist { opacity: .45; }
+.ub-pf { stroke: var(--accent); }
+.ub-pfk { fill: var(--accent); stroke: var(--accent); }
+.ub-muskel { fill: var(--orange); stroke: var(--orange); }

@@ -1,6 +1,6 @@
 import { mergeKatalog, ueberschreibung, baueHistorie, historie, aufwaermModus, planAus, zeilen, vorschlagFuer,
   laufendesTraining, startTraining, beendeTraining, speichereSatz, zusammenfassung, trainingsText, bestwerteListe, zeitPhase, aufwaermSpec, pruefeGym, wendeGymAn,
-  muskelnFuer, offenesFruehereTraining, dauerBisLetztemSatz, wochenVolumen, feedbackBereinigt, feedbackText, speichereFeedback, highlights } from '../gym.js';
+  muskelnFuer, offenesFruehereTraining, dauerBisLetztemSatz, wochenVolumen, feedbackBereinigt, feedbackText, speichereFeedback, highlights, kurzText, sicherheitsZeile } from '../gym.js';
 
 function fakeDb(start = {}) {
   const t = { uebungen: [], trainings: [], saetze: [], profil: [], ...start };
@@ -257,5 +257,12 @@ export default async function (t) {
     const tr2 = await startTraining(db, null, {}, new Date(2026, 10, 29, 9, 0));
     await beendeTraining(db, tr2, new Date(2026, 10, 29, 16, 0));
     t.gleich(tr2.minuten, 120, 'normales Beenden: Deckel 120');
+  }
+  {
+    t.gleich(kurzText('Schulterblatt-Züge am Hang (1/2)'), 'Schulterblatt-Züge', 'Kurztext: Zusatz und Zähler weg');
+    t.gleich(kurzText('Lockere Klimmzüge mit deutlich mehr Unterstützung'), 'Lockere Klimmzüge', 'Kurztext: bei mit gekappt');
+    t.gleich(kurzText(''), '', 'Kurztext leer');
+    t.gleich(sicherheitsZeile('Sitz 4\nVorsicht: Schulter schmerzt bei Tiefe'), 'Vorsicht: Schulter schmerzt bei Tiefe', 'Warnzeile erkannt');
+    t.gleich(sicherheitsZeile('Griff weit, Sitz 3'), null, 'normale Notiz keine Warnung');
   }
 }

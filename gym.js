@@ -649,3 +649,19 @@ export function highlights(z, max = 3) {
   }
   return out.slice(0, max);
 }
+
+/** Kurztext für Aufwärmzeilen: "Schulterblatt-Züge am Hang (1/2)" -> "Schulterblatt-Züge" */
+export function kurzText(text, max = 28) {
+  let s = String(text || '').replace(/\s*\(\d+\/\d+\)\s*$/, '').trim();
+  const cut = s.search(/ am | mit |, | \(/);
+  if (cut > 3) s = s.slice(0, cut);
+  if (s.length > max) { s = s.slice(0, max); const sp = s.lastIndexOf(' '); s = (sp > 10 ? s.slice(0, sp) : s).replace(/[\s,.-]+$/, '') + '…'; }
+  return s;
+}
+
+/** Echte Sicherheits-/Schmerzwarnung aus der Übungsnotiz als eine kurze Zeile; sonst null (alles andere läuft über das Info-Sheet) */
+export function sicherheitsZeile(notiz) {
+  const z = String(notiz || '').split(/\r?\n/).map((x) => x.trim()).find((x) => /schmerz|vorsicht|achtung|warnung|verletz|nicht belasten/i.test(x));
+  if (!z) return null;
+  return z.length > 70 ? z.slice(0, 69).replace(/\s+\S*$/, '') + '…' : z;
+}

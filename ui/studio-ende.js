@@ -39,11 +39,11 @@ async function dehnKarte(S, training) {
   };
   const liste = (nurKurz) => h('ul', { class: 'edit-liste' }, ...gruppen.flatMap((g) => (dd[g] || [])
     .filter((_, i) => !nurKurz || (dd.kurz?.[g] || []).includes(i)).map(zeile)));
-  const karte = h('div', { class: 'karte' }, h('div', { class: 'klein-titel' }, 'Abdehnen (ca. 5 min)'));
+  const karte = h('details', { class: 'karte dehn-karte' }, h('summary', null, 'Abdehnen (ca. 5 min)'));
   if (kurs) {
     const box = h('div', null, liste(true));
     const knopf = h('button', { type: 'button', class: 'btn klein', onclick: () => { box.replaceChildren(liste(false)); knopf.remove(); } }, 'Alle anzeigen');
-    karte.append(h('p', null, `Heute steht noch ${kurs.titel || 'ein Kurs'} an – dort wird gedehnt. Hier reicht:`), box, knopf);
+    karte.append(h('p', null, `${kurs.titel || 'Ein Kurs'} steht noch an – hier reicht:`), box, knopf);
   } else karte.append(liste(false));
   karte.append(h('p', { class: 'muted klein-text' }, dd.hinweis || ''));
   return karte;

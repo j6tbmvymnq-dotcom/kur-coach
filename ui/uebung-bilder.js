@@ -1,0 +1,653 @@
+// Parametrische Übungsbilder: Strichfigur-Engine + Geräte-Bausteine.
+// Pose = Gelenkwinkel bzw. Hand-/Fußziel (Zwei-Gelenk-IK). Jede Übung: Startpose (kräftig),
+// Endpose (Geist, 35 %), Akzent-Pfeil entlang der Bewegungsbahn, Zielmuskel als Punkt.
+// uebungBild(uebung, {gross}) -> <figure class="ub"> mit Inline-SVG oder null.
+// Keine Emojis, keine externen Dateien. Farben kommen aus styles.css (Klassen ub-*), Attribute sind Rückfall.
+
+export const VB = [16, 16, 168, 126]; // x, y, Breite, Höhe (4:3)
+const F = 136; // Bodenlinie
+export const LEN = { rumpf: 32, oa: 16, ua: 15, ol: 21, ul: 20, fu: 7, kopf: 6.5 };
+const RAD = Math.PI / 180;
+const dir = (a) => [Math.cos(a * RAD), Math.sin(a * RAD)];
+const plus = (p, a, l) => { const d = dir(a); return [p[0] + d[0] * l, p[1] + d[1] * l]; };
+const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+const wink = (a, b) => Math.atan2(b[1] - a[1], b[0] - a[0]) / RAD;
+const r1 = (n) => Math.round(n * 10) / 10;
+const P = (a) => `${r1(a[0])},${r1(a[1])}`;
+const schulter = (h, r) => plus(h, r, LEN.rumpf);
+const so = (h, r, dx, dy) => { const s = schulter(h, r); return [s[0] + dx, s[1] + dy]; };
+
+// Zwei-Gelenk-IK: Mittelgelenk so, dass sin(a2-a1) das Vorzeichen vz hat.
+function ik(a, z, l1, l2, vz) {
+  const dx = z[0] - a[0], dy = z[1] - a[1];
+  const d0 = Math.hypot(dx, dy) || 0.001;
+  const d = Math.min(Math.max(d0, Math.abs(l1 - l2) + 0.01), l1 + l2 - 0.01);
+  const base = Math.atan2(dy, dx);
+  const w = Math.acos(Math.max(-1, Math.min(1, (l1 * l1 + d * d - l2 * l2) / (2 * l1 * d))));
+  const a1 = (base - vz * w) / RAD;
+  const mid = plus(a, a1, l1);
+  const ende = [a[0] + Math.cos(base) * d, a[1] + Math.sin(base) * d];
+  return [mid, ende];
+}
+function glied(start, ziel, fk, l1, l2, vz) {
+  let mid, ende;
+  if (ziel) [mid, ende] = ik(start, ziel, l1, l2, vz);
+  else { mid = plus(start, fk[0], l1); ende = plus(mid, fk[1], l2); }
+  const a1 = wink(start, mid), a2 = wink(mid, ende);
+  return { mid, ende, flex: Math.sin((a2 - a1) * RAD) * vz };
+}
+
+// ---------- Körper ----------
+function seite(p) {
+  const hip = p.h, sch = schulter(hip, p.r);
+  const kopf = plus(sch, p.k ?? p.r, LEN.kopf + 3);
+  const av = p.av ?? -1, kv = p.kv ?? 1;
+  const segs = [];
+  const pt = { hip, sch, kopf };
+  const flex = {};
+  // Beine
+  const bein = (ziel, fk, v, fa, nr) => {
+    const g = glied(hip, ziel, fk, LEN.ol, LEN.ul, v);
+    const zeh = plus(g.ende, fa ?? 0, LEN.fu);
+    flex['knie' + nr] = g.flex;
+    return { g, zeh };
+  };
+  if (p.fuss2 || p.bein2) {
+    const b2 = bein(p.fuss2, p.bein2, p.kv2 ?? kv, p.fa2, 2);
+    segs.push({ pts: [hip, b2.g.mid, b2.g.ende, b2.zeh], w: 4.6, k: 'hinten' });
+    pt.knie2 = b2.g.mid; pt.fuss2 = b2.g.ende;
+  }
+  const b1 = bein(p.fuss, p.bein, kv, p.fa, 1);
+  segs.push({ pts: [hip, b1.g.mid, b1.g.ende, b1.zeh], w: 5, k: 'glied' });
+  pt.knie = b1.g.mid; pt.fuss = b1.g.ende; pt.zeh = b1.zeh;
+  segs.push({ pts: [hip, sch], w: 8, k: 'rumpf' });
+  // Arm
+  let ell, hand;
+  if (p.armP) { [ell, hand] = p.armP; }
+  else {
+    const g = glied(sch, p.hand, p.arm, LEN.oa, LEN.ua, av);
+    ell = g.mid; hand = g.ende; flex.ell = g.flex;
+  }
+  segs.push({ pts: [sch, ell, hand], w: 4.6, k: 'arm' });
+  pt.ell = ell; pt.hand = hand;
+  return { ansicht: 'seite', segs, kopf, p: pt, flex };
+}
+
+function front(p) {
+  const hc = p.h, sy = hc[1] - LEN.rumpf, sc = [hc[0], sy];
+  const kopf = [hc[0], sy - (LEN.kopf + 3)];
+  const sR = [hc[0] + 11, sy + 1], sL = [hc[0] - 11, sy + 1];
+  const sp = (q) => [2 * hc[0] - q[0], q[1]];
+  const segs = [];
+  const pt = { hip: hc, sch: sc, kopf };
+  // Beine (rechts absolut, links gespiegelt): [Knie, Fuss]
+  const hR = [hc[0] + 6, hc[1]], hL = [hc[0] - 6, hc[1]];
+  segs.push({ pts: [hR, ...p.bein], w: 5, k: 'glied' });
+  segs.push({ pts: [hL, ...p.bein.map(sp)], w: 5, k: 'glied' });
+  pt.fussR = p.bein[p.bein.length - 1]; pt.fussL = sp(pt.fussR);
+  segs.push({ pts: [sL, sR], w: 6, k: 'rumpf' });
+  segs.push({ pts: [hc, sc], w: 8, k: 'rumpf' });
+  let ellR, handR;
+  if (p.armE) { [ellR, handR] = p.armE; }
+  else { [ellR, handR] = ik(sR, p.hand, LEN.oa, LEN.ua, p.ev ?? 1); }
+  const ellL = sp(ellR), handL = sp(handR);
+  segs.push({ pts: [sR, ellR, handR], w: 4.6, k: 'arm' });
+  segs.push({ pts: [sL, ellL, handL], w: 4.6, k: 'arm' });
+  pt.hand = handR; pt.handR = handR; pt.handL = handL; pt.ell = ellR; pt.ellL = ellL; pt.shR = sR; pt.shL = sL;
+  return { ansicht: 'front', segs, kopf, p: pt, flex: {} };
+}
+const koerper = (p, ansicht) => (ansicht === 'front' ? front(p) : seite(p));
+
+// ---------- Geräte-Bausteine ----------
+const Lg = (a, b, w = 2.5) => `<path class="ub-g" d="M${P(a)}L${P(b)}" stroke-width="${w}"/>`;
+const Pd = (a, b, w = 8) => `<path class="ub-p" d="M${P(a)}L${P(b)}" stroke-width="${w}"/>`;
+const Ci = (c, r, k = 'ub-g') => `<circle class="${k}" cx="${r1(c[0])}" cy="${r1(c[1])}" r="${r}" stroke-width="2"/>`;
+const Bo = () => Lg([16, F], [184, F], 2);
+const geist = (s) => `<g class="ub-geist" opacity=".45">${s}</g>`;
+const Griff = (c) => Ci(c, 3, 'ub-gf');
+const Kh = (c) => `<path class="ub-gp" d="M${P([c[0] - 8, c[1]])}L${P([c[0] + 8, c[1]])}" stroke-width="3"/><path class="ub-gp" d="M${P([c[0] - 8, c[1] - 6.5])}L${P([c[0] - 8, c[1] + 6.5])}M${P([c[0] + 8, c[1] - 6.5])}L${P([c[0] + 8, c[1] + 6.5])}" stroke-width="5" stroke-linecap="butt"/>`;
+const Lh = (c) => `<path class="ub-g" d="M${P([c[0] - 24, c[1]])}L${P([c[0] + 24, c[1]])}" stroke-width="2.5"/><path class="ub-gp" d="M${P([c[0] - 17, c[1] - 8])}L${P([c[0] - 17, c[1] + 8])}M${P([c[0] + 17, c[1] - 8])}L${P([c[0] + 17, c[1] + 8])}M${P([c[0] - 22, c[1] - 6])}L${P([c[0] - 22, c[1] + 6])}M${P([c[0] + 22, c[1] - 6])}L${P([c[0] + 22, c[1] + 6])}" stroke-width="3.6" stroke-linecap="butt"/>`;
+
+// ---------- Übungs-Definitionen ----------
+// Pose-Felder: h=Hüfte, r=Rumpfwinkel (Hüfte->Schulter, Grad, 0=rechts, 90=unten), k=Kopfrichtung,
+// hand=Handziel | arm=[Oberarm,Unterarm] | armP=[Ellbogen,Hand] (perspektivisch),
+// fuss=Fußziel | bein=[Oberschenkel,Unterschenkel], fa=Fußrichtung, kv/av=Beuge-Vorzeichen (+1/-1, gespiegelt je Lage).
+// kontakte: [Pose 's'|'e', Gliedname, Sollpunkt] -> Hand am Griff, Fuß auf Platte/Boden (Tests).
+const D = {};
+const HAENGT = LEN.oa + LEN.ua - 0.1;
+
+// 1 Beinpresse (sitzend, Platte vorn)
+{
+  const H = [60, 104], RT = -105, G = [52, 94];
+  const A0 = [88, 98], A1 = [100, 98], fa = -90;
+  const platte = (x) => Pd([x + 6, 80], [x + 6, 118], 5) + Lg([x + 6, 118], [x + 6, 124], 3);
+  D.beinpresse = {
+    text: 'Rücken an die Lehne, Füße flach auf die Platte, Platte mit den Beinen wegdrücken.',
+    start: { h: H, r: RT, hand: G, fuss: A0, fa }, ende: { h: H, r: RT, hand: G, fuss: A1, fa },
+    kontakte: [['s', 'hand', G], ['e', 'hand', G], ['s', 'fuss', A0], ['e', 'fuss', A1]],
+    geraet: () => Lg([86, 124], [158, 124], 3) + Pd([46, 111], [76, 111], 7) + Pd(plus([54, 108], RT - 90, 7), plus(plus([54, 108], RT - 90, 7), RT, 40), 8)
+      + Lg([58, 115], [58, F], 3) + platte(88) + geist(platte(100)) + Griff(G) + Bo(),
+    pfeil: () => [[[A0[0] + 20, 98], [A1[0] + 32, 98], 0]],
+  };
+}
+
+// 2 Hackenschmidt-Kniebeuge
+{
+  const H0 = [90, 95], H1 = [93, 114], R = -100, A = [100, 133];
+  const g = (h) => so(h, R, 10, 8);
+  const pad = (h) => Pd(plus(plus(h, R - 90, 8), R, 4), plus(plus(h, R - 90, 8), R, 36), 8);
+  D['hackenschmidt-kniebeuge'] = {
+    text: 'Schultern unter die Polster, Füße auf die Platte, in die Kniebeuge gehen und wieder hochdrücken.',
+    start: { h: H0, r: R, hand: g(H0), fuss: A }, ende: { h: H1, r: R, hand: g(H1), fuss: A },
+    kontakte: [['s', 'hand', g(H0)], ['e', 'hand', g(H1)], ['s', 'fuss', A], ['e', 'fuss', A]],
+    geraet: () => {
+      const base = plus(H0, 170, 16);
+      return Lg(plus(base, 80, -62), plus(base, 80, 40), 3) + Pd([80, 135], [124, 135], 4) + pad(H0) + geist(pad(H1)) + Griff(g(H0)) + geist(Griff(g(H1))) + Bo();
+    },
+    pfeil: () => [[so(H0, R, -22, 2), so(H1, R, -22, 2), 0]],
+  };
+}
+
+// 3 Multipresse-Kniebeuge
+{
+  const H0 = [98, 94], R0 = -86, H1 = [82, 114], R1 = -55, A = [100, 133];
+  const g0 = so(H0, R0, -5, 3), g1 = so(H1, R1, -5, 3);
+  D['multipresse-kniebeuge'] = {
+    text: 'Stange auf den oberen Rücken, Füße etwas vor den Körper, in die Kniebeuge gehen und aufrichten.',
+    start: { h: H0, r: R0, hand: g0, fuss: A }, ende: { h: H1, r: R1, hand: g1, fuss: A },
+    kontakte: [['s', 'hand', g0], ['e', 'hand', g1], ['s', 'fuss', A], ['e', 'fuss', A]],
+    boden: ['fuss'],
+    geraet: () => Lg([84, 22], [84, F], 3) + Lg([84, g0[1]], g0, 2.5) + Ci(g0, 5, 'ub-gf') + geist(Lg([84, g1[1]], g1, 2.5) + Ci(g1, 5, 'ub-gf')) + Bo(),
+    pfeil: () => [[so(H0, R0, 22, 4), so(H1, R1, 22, 4), 0]],
+  };
+}
+
+// 4 Ausfallschritte (KH)
+{
+  const H0 = [100, 96], H1 = [100, 113], FV = [116, 133], FH = [80, 127];
+  const g = (h) => so(h, -90, 6, HAENGT);
+  D['ausfallschritte-kh'] = {
+    text: 'Mit Kurzhanteln in den Händen weit ausschreiten, hinteres Knie Richtung Boden senken, wieder hochdrücken.',
+    start: { h: H0, r: -90, hand: g(H0), fuss: FV, fuss2: FH, fa: 0, fa2: 70 },
+    ende: { h: H1, r: -90, hand: g(H1), fuss: FV, fuss2: FH, fa: 0, fa2: 70 },
+    kontakte: [['s', 'hand', g(H0)], ['e', 'hand', g(H1)], ['s', 'fuss', FV], ['e', 'fuss', FV], ['s', 'fuss2', FH], ['e', 'fuss2', FH]],
+    boden: ['fuss'],
+    geraet: () => Kh(g(H0)) + geist(Kh(g(H1))) + Bo(),
+    pfeil: () => [[[62, 64], [62, 84], 0]],
+  };
+}
+
+// 5 Beinstrecker
+{
+  const H = [62, 102], R = -95, knie = plus(H, 2, 21), G = [70, 92];
+  const sa = (a) => plus(knie, a, 20);
+  const pad = (a) => Ci(plus(plus(knie, a, 15), a - 90, 5.5), 4.5, 'ub-gf');
+  D.beinstrecker = {
+    text: 'Aufrecht sitzen, Polster über den Knöcheln, Unterschenkel nach vorn bis fast gestreckt anheben.',
+    start: { h: H, r: R, hand: G, bein: [2, 85], fa: -5 }, ende: { h: H, r: R, hand: G, bein: [2, 4], fa: -85 },
+    kontakte: [['s', 'hand', G], ['e', 'hand', G]],
+    geraet: () => Pd([50, 108], [88, 108], 7) + Pd([51, 66], [55, 104], 8) + Lg([70, 112], [70, F], 3) + Griff(G)
+      + pad(85) + geist(pad(4)) + Lg(plus(knie, 85, 15), [86, 110], 2) + Bo(),
+    pfeil: () => [[plus(sa(85), 85, 8), plus(sa(4), 4, 8), -14]],
+  };
+}
+
+// 6 Beinbeuger liegend
+{
+  const H = [88, 104], knie = plus(H, 0, 21), G = [46, 114];
+  const pad = (a) => Ci(plus(plus(knie, a, 17), a + 90 * 0 - 90, 5.5), 4.5, 'ub-gf');
+  const pose = (a) => ({ h: H, r: 180, k: 172, hand: G, bein: [0, a], av: 1, kv: -1, fa: a });
+  const fuss = (a) => plus(knie, a, 20);
+  D['beinbeuger-liegend'] = {
+    text: 'Auf dem Bauch liegen, Polster über den Fersen, Fersen zum Gesäß heranziehen.',
+    start: pose(0), ende: pose(-75),
+    kontakte: [['s', 'hand', G], ['e', 'hand', G]],
+    geraet: () => Pd([42, 112], [108, 112], 8) + Lg([50, 116], [50, F], 3) + Lg([100, 116], [100, F], 3) + Griff(G)
+      + pad(0) + geist(pad(-75)) + Lg(plus(plus(knie, 0, 17), -90, 5.5), [116, 108], 2) + Bo(),
+    pfeil: () => [[plus(fuss(0), 0, 8), plus(fuss(-75), -75, 8), -14]],
+  };
+}
+
+// 7 Beinbeuger sitzend
+{
+  const H = [62, 100], R = -95, knie = plus(H, 0, 21), G = [70, 92];
+  const fuss = (a) => plus(knie, a, 20);
+  const rolle = (a) => Ci(plus(fuss(a), a + 90, 5), 4.5, 'ub-gf');
+  const pose = (a) => ({ h: H, r: R, hand: G, bein: [0, a], fa: a - 90 });
+  D['beinbeuger-sitzend'] = {
+    text: 'Aufrecht sitzen, Oberschenkel unter dem Polster, Unterschenkel nach hinten unten heranziehen.',
+    start: pose(2), ende: pose(80),
+    kontakte: [['s', 'hand', G], ['e', 'hand', G]],
+    geraet: () => Pd([50, 106], [88, 106], 7) + Pd([51, 66], [55, 104], 8) + Pd([74, 92], [90, 92], 6) + Lg([82, 92], [82, 80], 2.5) + Lg([70, 112], [70, F], 3) + Griff(G)
+      + rolle(2) + geist(rolle(80)) + Bo(),
+    pfeil: () => [[plus(fuss(2), 2, 12), plus(fuss(80), 80, 12), 16]],
+  };
+}
+
+// 8 Rumänisches Kreuzheben (KH)
+{
+  const H0 = [97, 93], R0 = -92, H1 = [80, 99], R1 = -25, A = [100, 133];
+  const g0 = so(H0, R0, 0, HAENGT), g1 = so(H1, R1, 0, HAENGT);
+  D['rumaenisches-kreuzheben-kh'] = {
+    text: 'Kurzhanteln vor den Beinen, Rücken gerade, Gesäß nach hinten schieben und Hanteln an den Schienbeinen entlang absenken.',
+    start: { h: H0, r: R0, hand: g0, fuss: A }, ende: { h: H1, r: R1, k: -38, hand: g1, fuss: A },
+    kontakte: [['s', 'hand', g0], ['e', 'hand', g1], ['s', 'fuss', A], ['e', 'fuss', A]],
+    boden: ['fuss'],
+    geraet: () => Kh(g0) + geist(Kh(g1)) + Bo(),
+    pfeil: () => [[plus(g0, 0, 14), plus(g1, 0, 14), 12]],
+  };
+}
+
+// 9 Hyperextension (45-Grad-Bank)
+{
+  const HA = [100, 88], bein = [135, 135];
+  const ankle = plus(plus(HA, 135, LEN.ol), 135, LEN.ul);
+  const arme = (r) => ({ armP: [plus(plus(HA, r, 24), r + 80, 6), plus(plus(HA, r, 30), r + 45, 7)] });
+  const bank = () => {
+    const c = plus(HA, 45, 10); // Polster unter der Hüfte
+    const p1 = plus(c, -45, -22), p2 = plus(c, -45, 6);
+    const fp = plus(ankle, 45, 14);
+    return Pd(p1, p2, 12) + Lg(p1, [p1[0], F], 3) + Lg(p2, [p2[0] + 4, F], 3)
+      + Ci(plus(ankle, -135, 8), 4.5, 'ub-gf') + Lg(plus(ankle, 45, 3), fp, 3) + Lg(fp, [fp[0], F], 3);
+  };
+  D.hyperextension = {
+    text: 'Hüfte auf das Polster, Füße unter der Rolle, Oberkörper aus der Beuge gerade anheben bis der Körper eine Linie bildet.',
+    start: { h: HA, r: 70, k: 80, bein, ...arme(70) }, ende: { h: HA, r: -45, k: -45, bein, ...arme(-45) },
+    kontakte: [['s', 'fuss', ankle], ['e', 'fuss', ankle]],
+    geraet: () => bank() + Bo(),
+    pfeil: () => [[plus(schulter(HA, 70), 70, 14), plus(schulter(HA, -45), -45, 14), -30]],
+  };
+}
+
+// 10 Brustpresse (Maschine)
+{
+  const H = [70, 102], R = -92, g0 = [84, 77], g1 = [98, 77], FU = [92, 131], piv = [54, 80];
+  D['brustpresse-maschine'] = {
+    text: 'Rücken an die Lehne, Griffe auf Brusthöhe, beide Arme nach vorn wegdrücken.',
+    start: { h: H, r: R, hand: g0, fuss: FU, fa: -5 }, ende: { h: H, r: R, hand: g1, fuss: FU, fa: -5 },
+    kontakte: [['s', 'hand', g0], ['e', 'hand', g1], ['s', 'fuss', FU], ['e', 'fuss', FU]],
+    boden: ['fuss'],
+    geraet: () => Pd([58, 108], [90, 108], 7) + Pd([60, 64], [63, 104], 9) + Lg([62, 112], [62, F], 3) + Lg(piv, g0, 2.5) + Griff(g0)
+      + geist(Lg(piv, g1, 2.5) + Griff(g1)) + Bo(),
+    pfeil: () => [[[g0[0] + 4, g0[1] - 12], [g1[0] + 4, g1[1] - 12], 0]],
+  };
+}
+
+// 11 Bankdrücken (LH)
+{
+  const H = [88, 105], FU = [106, 133], g0 = [58, 74.5], g1 = [62, 88.5];
+  const pose = (g) => ({ h: H, r: 180, hand: g, fuss: FU, fa: 0 });
+  D['bankdruecken-lh'] = {
+    text: 'Flach auf der Bank liegen, Stange von der Brust nach oben drücken, Füße fest am Boden.',
+    start: pose(g0), ende: pose(g1),
+    kontakte: [['s', 'hand', g0], ['e', 'hand', g1], ['s', 'fuss', FU], ['e', 'fuss', FU]],
+    boden: ['fuss'],
+    geraet: () => Pd([40, 112], [116, 112], 8) + Lg([48, 116], [48, F], 3) + Lg([108, 116], [108, F], 3) + Lg([30, 70], [30, F], 3) + Lg([30, 78], [40, 78], 3)
+      + Lh(g0) + geist(Lh(g1)) + Bo(),
+    pfeil: () => [[[g1[0] + 26, g1[1] + 4], [g0[0] + 26, g0[1] - 2], 0]],
+  };
+}
+
+// 12 Bankdrücken (KH)
+{
+  const H = [88, 105], FU = [106, 133], g0 = [58, 74.5], g1 = [62, 88.5];
+  const pose = (g) => ({ h: H, r: 180, hand: g, fuss: FU, fa: 0 });
+  D['bankdruecken-kh'] = {
+    text: 'Flach auf der Bank liegen, Kurzhanteln von der Brust nach oben drücken, Füße fest am Boden.',
+    start: pose(g0), ende: pose(g1),
+    kontakte: [['s', 'hand', g0], ['e', 'hand', g1], ['s', 'fuss', FU], ['e', 'fuss', FU]],
+    boden: ['fuss'],
+    geraet: () => Pd([40, 112], [116, 112], 8) + Lg([48, 116], [48, F], 3) + Lg([108, 116], [108, F], 3) + Kh(g0) + geist(Kh(g1)) + Bo(),
+    pfeil: () => [[[g1[0] + 22, g1[1] + 4], [g0[0] + 22, g0[1] - 2], 0]],
+  };
+}
+
+// 13 Schrägbankdrücken (KH)
+{
+  const H = [78, 106], R = -135, FU = [100, 133], g0 = [58.1, 53], g1 = [68, 78];
+  const pose = (g) => ({ h: H, r: R, hand: g, fuss: FU, fa: 0 });
+  D['schraegbankdruecken-kh'] = {
+    text: 'Auf der schrägen Bank sitzen, Kurzhanteln auf Schulterhöhe, schräg nach oben drücken.',
+    start: pose(g0), ende: pose(g1),
+    kontakte: [['s', 'hand', g0], ['e', 'hand', g1], ['s', 'fuss', FU], ['e', 'fuss', FU]],
+    boden: ['fuss'],
+    geraet: () => Pd(plus(plus(H, RT0(), 8), -135, -2), plus(plus(H, RT0(), 8), -135, 38), 8) + Pd([64, 114], [96, 114], 7) + Lg([70, 118], [70, F], 3) + Lg([92, 118], [92, F], 3)
+      + Lg(plus(plus(H, RT0(), 8), -135, 10), [52, F], 3) + Kh(g0) + geist(Kh(g1)) + Bo(),
+    pfeil: () => [[[g1[0] + 12, g1[1] - 2], [g0[0] + 12, g0[1] + 6], 0]],
+  };
+  function RT0() { return 135; }
+}
+
+// 14 Butterfly (Frontansicht)
+{
+  const H = [100, 100];
+  const bein = [[114, 112], [114, 132]];
+  const s = { h: H, bein, armE: [[128, 70], [128, 54]] };
+  const e = { h: H, bein, armE: [[118, 73], [106, 61]] };
+  const padR = (b) => Pd(b.p.ell, b.p.hand, 6);
+  D.butterfly = {
+    ansicht: 'front', text: 'Aufrecht sitzen, Unterarme an die Polster, beide Arme vor der Brust zusammenführen.',
+    start: s, ende: e, kontakte: [],
+    geraet: (c) => Pd([100, 60], [100, 104], 14) + Pd([88, 106], [112, 106], 6) + Lg([100, 108], [100, F], 3)
+      + padR(c.s) + Pd(c.s.p.ellL, c.s.p.handL, 6) + geist(padR(c.e) + Pd(c.e.p.ellL, c.e.p.handL, 6)) + Bo(),
+    pfeil: (c) => [[c.s.p.handR, c.e.p.handR, -8], [c.s.p.handL, c.e.p.handL, 8]],
+  };
+}
+
+// 15 Schulterpresse (Maschine)
+{
+  const H = [70, 102], R = -92, g0 = [78, 66], g1 = [74, 40.5], FU = [92, 131], piv = [58, 56];
+  D['schulterpresse-maschine'] = {
+    text: 'Aufrecht sitzen, Griffe auf Schulterhöhe, beide Arme senkrecht nach oben drücken.',
+    start: { h: H, r: R, hand: g0, fuss: FU, fa: -5 }, ende: { h: H, r: R, hand: g1, fuss: FU, fa: -5 },
+    kontakte: [['s', 'hand', g0], ['e', 'hand', g1], ['s', 'fuss', FU], ['e', 'fuss', FU]],
+    boden: ['fuss'],
+    geraet: () => Pd([58, 108], [90, 108], 7) + Pd([60, 64], [63, 104], 9) + Lg([62, 112], [62, F], 3) + Lg(piv, g0, 2.5) + Griff(g0)
+      + geist(Lg(piv, g1, 2.5) + Griff(g1)) + Bo(),
+    pfeil: () => [[[g0[0] + 12, g0[1] + 2], [g1[0] + 12, g1[1] + 2], 0]],
+  };
+}
+
+// 16 Seitheben (KH) – Frontansicht
+{
+  const H = [100, 92], bein = [[107, 113], [108, 133]];
+  const g0 = [113, 91.5], g1 = [139, 64];
+  D['seitheben-kh'] = {
+    ansicht: 'front', text: 'Aufrecht stehen, Kurzhanteln seitlich bis auf Schulterhöhe anheben, Ellbogen leicht gebeugt.',
+    start: { h: H, bein, hand: g0, ev: -1 }, ende: { h: H, bein, hand: g1, ev: -1 },
+    kontakte: [['s', 'handR', g0], ['e', 'handR', g1], ['s', 'fussR', [108, 133]], ['s', 'fussL', [92, 133]]],
+    boden: ['fussR', 'fussL'],
+    geraet: (c) => Kh(c.s.p.handR) + Kh(c.s.p.handL) + geist(Kh(c.e.p.handR) + Kh(c.e.p.handL)) + Bo(),
+    pfeil: (c) => [[plus(c.s.p.handR, 0, 12), plus(c.e.p.handR, -60, 12), -14], [plus(c.s.p.handL, 180, 12), plus(c.e.p.handL, 240, 12), 14]],
+  };
+}
+
+// 17 Latzug (Frontansicht)
+{
+  const H = [100, 100], bein = [[114, 111], [114, 133]];
+  const g0 = [123, 41], g1 = [122, 76];
+  const bar = (g, y) => Lg([2 * 100 - g[0] - 7, g[1]], [g[0] + 7, g[1]], 3) + Lg([2 * 100 - g[0] - 7, g[1]], [100, 22], 1.5) + Lg([g[0] + 7, g[1]], [100, 22], 1.5);
+  D.latzug = {
+    ansicht: 'front', text: 'Aufrecht sitzen, Oberschenkel unter dem Polster, Stange mit weitem Griff zur oberen Brust herunterziehen.',
+    start: { h: H, bein, hand: g0, ev: 1 }, ende: { h: H, bein, hand: g1, ev: 1 },
+    kontakte: [['s', 'handR', g0], ['e', 'handR', g1], ['s', 'fussR', [114, 133]]],
+    boden: ['fussR', 'fussL'],
+    geraet: () => Lg([100, 18], [100, 22], 3) + Ci([100, 22], 3) + Lg([60, 18], [140, 18], 3) + Pd([88, 108], [112, 108], 6) + Pd([82, 104], [118, 104], 5) + Lg([100, 112], [100, F], 3)
+      + bar(g0) + geist(bar(g1)) + Bo(),
+    pfeil: () => [[[g0[0] + 10, g0[1] + 6], [g1[0] + 10, g1[1] - 6], 0], [[200 - g0[0] - 10, g0[1] + 6], [200 - g1[0] - 10, g1[1] - 6], 0]],
+  };
+}
+
+// 18 Klimmzug assistiert (Frontansicht)
+{
+  const bein = (y) => [[108, y], [108, y + 3]];
+  const g = [119, 28];
+  const pad = (y) => Pd([82, y], [118, y], 8) + Ci([92, y - 6], 2.5, 'ub-gf') + Ci([108, y - 6], 2.5, 'ub-gf');
+  D['klimmzug-assistiert'] = {
+    ansicht: 'front', text: 'Hände an die Griffe, Knie auf das Polster, Körper hochziehen bis das Kinn über den Griffen ist.',
+    start: { h: [100, 88], bein: bein(106), hand: g, ev: 1 }, ende: { h: [100, 72], bein: bein(90), hand: g, ev: 1 },
+    kontakte: [['s', 'handR', g], ['e', 'handR', g]],
+    geraet: () => Lg([70, 28], [70, 18], 3) + Lg([130, 28], [130, 18], 3) + Lg([66, 28], [134, 28], 3) + Lg([66, 18], [134, 18], 3)
+      + pad(112) + Lg([100, 116], [100, F], 3) + geist(pad(96)) + Bo(),
+    pfeil: () => [[[142, 98], [142, 52], 0]],
+  };
+}
+
+// 19 Rudern sitzend (Kabel)
+{
+  const H = [74, 106], R = -96, FU = [106, 128], g0 = [99, 79], g1 = [84, 92], rolle = [146, 79];
+  D['rudern-sitzend-kabel'] = {
+    text: 'Aufrecht sitzen, Füße an die Platte, Griff zum Bauch ziehen, Ellbogen eng nach hinten, Schulterblätter zusammen.',
+    start: { h: H, r: R, hand: g0, fuss: FU, fa: -80 }, ende: { h: H, r: R, hand: g1, fuss: FU, fa: -80 },
+    kontakte: [['s', 'hand', g0], ['e', 'hand', g1], ['s', 'fuss', FU], ['e', 'fuss', FU]],
+    geraet: () => Pd([60, 112], [90, 112], 7) + Lg([75, 116], [75, F], 3) + Lg([111, 112], [111, 134], 3) + Lg([150, 62], [150, F], 3) + Ci(rolle, 4)
+      + Lg(rolle, g0, 1.8) + Griff(g0) + geist(Lg(rolle, g1, 1.8) + Griff(g1)) + Bo(),
+    pfeil: () => [[[g0[0] + 2, g0[1] - 12], [g1[0] + 2, g1[1] - 14], 0]],
+  };
+}
+
+// 20 Iso-Lateral Row (Hammer Strength)
+{
+  const H = [60, 104], R = -78, FU = [88, 131], g0 = [96, 81], g1 = [76, 86], piv = [86, 60];
+  D['iso-lateral-row'] = {
+    text: 'Brust gegen das Polster, Griffe greifen, beide Ellbogen nach hinten ziehen.',
+    start: { h: H, r: R, hand: g0, fuss: FU, fa: -5 }, ende: { h: H, r: R, hand: g1, fuss: FU, fa: -5 },
+    kontakte: [['s', 'hand', g0], ['e', 'hand', g1], ['s', 'fuss', FU], ['e', 'fuss', FU]],
+    boden: ['fuss'],
+    geraet: () => Pd([48, 110], [76, 110], 7) + Lg([62, 114], [62, F], 3) + Pd([76, 66], [78, 94], 9) + Lg([88, 60], [88, F], 3)
+      + Lg(piv, g0, 2.5) + Griff(g0) + geist(Lg(piv, g1, 2.5) + Griff(g1)) + Bo(),
+    pfeil: () => [[[g0[0] + 2, g0[1] - 14], [g1[0] + 8, g1[1] - 14], 0]],
+  };
+}
+
+// 21 Face Pulls
+{
+  const H = [96, 93], R = -92, A = [100, 133], g0 = [125, 57], ell1 = [87, 47], g1 = [104, 50], rolle = [152, 34];
+  D['face-pulls'] = {
+    text: 'Seil an der hohen Rolle, Seilenden zur Stirn ziehen, Ellbogen hoch und nach hinten.',
+    start: { h: H, r: R, hand: g0, fuss: A }, ende: { h: H, r: R, armP: [ell1, g1], fuss: A },
+    kontakte: [['s', 'hand', g0], ['e', 'hand', g1], ['s', 'fuss', A], ['e', 'fuss', A]],
+    boden: ['fuss'], geistOp: 0.7,
+    geraet: () => Lg([156, 24], [156, F], 3) + Lg([152, 28], [156, 28], 3) + Ci(rolle, 4) + Lg(rolle, g0, 1.8) + Griff(g0) + geist(Lg(rolle, g1, 1.8) + Griff(g1)) + Bo(),
+    pfeil: () => [[[g0[0] - 2, g0[1] + 12], [g1[0] + 8, g1[1] + 12], 0]],
+  };
+}
+
+// 22 Bizeps Kabel
+{
+  const H = [96, 93], R = -92, A = [100, 133], g0 = [99, 91.6], g1 = so(H, R, 9, 5), rolle = [146, 126];
+  D['bizeps-kabel'] = {
+    text: 'Aufrecht stehen, Ellbogen am Körper, Griff aus der Streckung zur Schulter hochbeugen.',
+    start: { h: H, r: R, hand: g0, fuss: A }, ende: { h: H, r: R, hand: g1, fuss: A },
+    kontakte: [['s', 'hand', g0], ['e', 'hand', g1], ['s', 'fuss', A], ['e', 'fuss', A]],
+    boden: ['fuss'],
+    geraet: () => Lg([152, 60], [152, F], 3) + Ci(rolle, 4) + Lg(rolle, g0, 1.8) + Griff(g0) + geist(Lg(rolle, g1, 1.8) + Griff(g1)) + Bo(),
+    pfeil: () => [[[g0[0] + 14, g0[1] - 4], [g1[0] + 12, g1[1] + 2], -14]],
+  };
+}
+
+// 23 Trizeps Kabel
+{
+  const H = [96, 93], R = -88, A = [100, 133], g0 = [113, 76], g1 = [99, 91.9], rolle = [140, 24];
+  D['trizeps-kabel'] = {
+    text: 'Aufrecht stehen, Ellbogen am Körper fixieren, Griff von oben nach unten durchstrecken.',
+    start: { h: H, r: R, hand: g0, fuss: A }, ende: { h: H, r: R, hand: g1, fuss: A },
+    kontakte: [['s', 'hand', g0], ['e', 'hand', g1], ['s', 'fuss', A], ['e', 'fuss', A]],
+    boden: ['fuss'],
+    geraet: () => Lg([152, 18], [152, F], 3) + Lg([140, 20], [152, 20], 3) + Ci(rolle, 4) + Lg(rolle, g0, 1.8) + Griff(g0) + geist(Lg(rolle, g1, 1.8) + Griff(g1)) + Bo(),
+    pfeil: () => [[[g0[0] + 10, g0[1] - 4], [g1[0] + 10, g1[1] - 2], 8]],
+  };
+}
+
+// 24 Plank (statisch)
+{
+  const sh = [83, 115], r = 9, hip = plus(sh, r, LEN.rumpf);
+  D.plank = {
+    text: 'Auf den Unterarmen und Zehenspitzen halten, Körper bildet eine gerade Linie, Bauch fest anspannen.',
+    start: { h: hip, r: r + 180, k: 192, arm: [90, 180], av: 1, kv: -1, bein: [r, r], fa: 75 }, ende: null,
+    kontakte: [],
+    boden: ['fuss'],
+    geraet: () => Pd([50, 134], [172, 134], 4) + Bo(),
+    pfeil: () => [],
+  };
+}
+
+// 25 Cable Crunch
+{
+  const H = [100, 107], g0 = so(H, -90, -2, -8), g1 = so(H, -10, 9, -9), rolle = [118, 26];
+  const pose = (r, k, g) => ({ h: H, r, k, hand: g, bein: [90, 180], fa: 180 });
+  D['cable-crunch'] = {
+    text: 'Aufrecht knien, Seil hinter dem Kopf, Oberkörper nach vorn unten einrollen.',
+    start: pose(-90, -90, g0), ende: pose(-10, 60, g1), geistOp: 0.65,
+    kontakte: [['s', 'hand', g0], ['e', 'hand', g1]],
+    geraet: () => Pd([60, 133], [128, 133], 4) + Lg([150, 20], [150, F], 3) + Lg([118, 20], [150, 20], 3) + Ci(rolle, 4) + Lg(rolle, g0, 1.8) + Griff(g0)
+      + geist(Lg(rolle, g1, 1.8) + Griff(g1)) + Bo(),
+    pfeil: () => [[[g0[0] + 14, g0[1] - 6], [g1[0] + 8, g1[1] - 8], 16]],
+  };
+}
+
+// 26 Ergometer
+{
+  const H = [90, 86], R = -58, C = [100, 112], rr = 11, G = so(H, R, 17, 9);
+  const ped = (a) => plus(C, a, rr);
+  D.ergometer = {
+    text: 'Aufrecht auf dem Sattel sitzen, Hände am Lenker, gleichmäßig in die Pedale treten.',
+    start: { h: H, r: R, hand: G, fuss: ped(0), fuss2: ped(180), kv2: 1, fa: 0, fa2: 0 }, ende: { h: H, r: R, hand: G, fuss: ped(90), fuss2: ped(270), fa: 0, fa2: 0 },
+    kontakte: [['s', 'hand', G], ['e', 'hand', G], ['s', 'fuss', ped(0)], ['e', 'fuss', ped(90)], ['s', 'fuss2', ped(180)], ['e', 'fuss2', ped(270)]],
+    geraet: () => Pd([74, 133], [134, 133], 4) + Pd([80, 91], [96, 91], 6) + Lg([88, 93], C, 3) + Lg(C, [124, 133], 3) + Lg([124, 133], G, 3) + Griff(G)
+      + Ci(C, rr, 'ub-gd') + Ci(C, 3, 'ub-gf') + Bo(),
+    pfeil: () => [['bogen', C, rr + 8, 5, 105]],
+  };
+}
+
+// 27 Crosstrainer
+{
+  const H = [100, 90], R = -88, FV = [120, 123], FH = [84, 126], piv = [140, 32];
+  const gA = so(H, R, 17, 16), gB = so(H, R, -11, 22);
+  D.crosstrainer = {
+    text: 'Aufrecht auf den Trittflächen stehen, Hände an die Griffe, Beine und Arme gegengleich bewegen.',
+    start: { h: H, r: R, hand: gA, fuss: FV, fuss2: FH, fa: 0, fa2: 0 }, ende: { h: H, r: R, hand: gB, fuss: FH, fuss2: FV, fa: 0, fa2: 0 },
+    kontakte: [['s', 'hand', gA], ['e', 'hand', gB], ['s', 'fuss', FV], ['e', 'fuss', FH], ['s', 'fuss2', FH], ['e', 'fuss2', FV]],
+    geraet: () => Lg([154, F], [154, 24], 3) + Lg([154, 26], piv, 3) + Pd([112, 128], [130, 128], 4) + Pd([75, 130], [93, 130], 4) + Lg(piv, gA, 2.5) + Griff(gA)
+      + geist(Lg(piv, gB, 2.5) + Griff(gB)) + Bo(),
+    pfeil: () => [[[126, 112], [84, 116], -8], [[80, 134], [122, 134], 0]],
+  };
+}
+
+// 28 Laufband Gehen mit Steigung
+{
+  const yb = (x) => 130 - 0.236 * (x - 40);
+  const H = [98, 80], R = -84, FV = [116, yb(116) - 4], FH = [82, 116], fa = -13;
+  const gA = so(H, R, 12, 20), gB = so(H, R, -12, 22);
+  D['laufband-gehen-steigung'] = {
+    text: 'Aufrecht gehen, Band steigt nach vorn an, Arme locker mitschwingen, nicht am Geländer festhalten.',
+    start: { h: H, r: R, hand: gA, fuss: FV, fuss2: FH, fa, fa2: fa }, ende: { h: H, r: R, hand: gB, fuss: FH, fuss2: FV, fa, fa2: fa },
+    kontakte: [['s', 'fuss', FV], ['e', 'fuss2', FV], ['s', 'fuss2', FH], ['e', 'fuss', FH]],
+    geraet: () => Lg([40, 130], [150, 104], 4) + Lg([40, 130], [40, 134], 3) + Lg([150, 104], [150, 134], 3) + Lg([40, 134], [150, 134], 3) + Lg([158, 134], [158, 60], 3) + Pd([150, 60], [168, 60], 6) + Lg([158, 74], [134, 74], 3) + Bo(),
+    pfeil: () => [[[128, 98], [86, 106], -6]],
+  };
+}
+
+// 29 Rudergerät
+{
+  const FU = [132, 108], H0 = [108, 112], R0 = -45, H1 = [92, 112], R1 = -100;
+  const g0 = [160, 98], g1 = [104, 92], fw = [168, 110];
+  const sitz = (h) => Pd([h[0] - 8, 118], [h[0] + 8, 118], 6) + Lg([h[0], 120], [h[0], 124], 3);
+  D['rudergeraet'] = {
+    text: 'Beine strecken, dann Oberkörper zurücklehnen und Griff zum Bauch ziehen; danach in umgekehrter Reihenfolge zurück.',
+    start: { h: H0, r: R0, hand: g0, fuss: FU, fa: -70 }, ende: { h: H1, r: R1, hand: g1, fuss: FU, fa: -70 },
+    kontakte: [['s', 'hand', g0], ['e', 'hand', g1], ['s', 'fuss', FU], ['e', 'fuss', FU]],
+    geraet: () => Pd([50, 126], [150, 126], 4) + Lg([150, 126], [150, F], 3) + Lg([60, 126], [60, F], 3) + Pd([138, 98], [130, 122], 4) + Ci(fw, 13) + Lg([158, 102], g0, 1.8)
+      + sitz(H0) + geist(sitz(H1) + Lg([158, 102], g1, 1.8)) + Griff(g0) + geist(Griff(g1)) + Bo(),
+    pfeil: () => [[[g0[0] - 4, 76], [g1[0] + 4, 76], 0]],
+  };
+}
+
+const NAMEN = Object.keys(D);
+for (const id of NAMEN) D[id].id = id;
+
+// Kategorie -> Beispiel-Definition (Rückfall für eigene Übungen)
+const KAT_FALLBACK = { beine: 'beinpresse', brust: 'brustpresse-maschine', schulter: 'seitheben-kh', ruecken: 'latzug', arme: 'bizeps-kabel', rumpf: 'plank', cardio: 'ergometer' };
+
+// ---------- Muskel-Punkte ----------
+function torso(b, t) { return [b.p.hip[0] + (b.p.sch[0] - b.p.hip[0]) * t, b.p.hip[1] + (b.p.sch[1] - b.p.hip[1]) * t]; }
+const mitte = (a, c) => [(a[0] + c[0]) / 2, (a[1] + c[1]) / 2];
+export function muskelPunkte(m, b) {
+  const p = b.p;
+  if (b.ansicht === 'front') {
+    const tp = (t, dx) => [p.hip[0] + dx, p.hip[1] + (p.sch[1] - p.hip[1]) * t];
+    switch (m) {
+      case 'lat': return [tp(0.55, 9), tp(0.55, -9)];
+      case 'bizeps': case 'trizeps': return [mitte(p.shR, p.ell), mitte(p.shL, p.ellL)];
+      case 'brust': return [tp(0.8, 6), tp(0.8, -6)];
+      case 'schulter-seitlich': case 'schulter-vorne': case 'schulter-hinten': return [p.shR, p.shL];
+      case 'oberer-ruecken': return [tp(0.85, 0)];
+      default: return [];
+    }
+  }
+  switch (m) {
+    case 'quadrizeps': case 'beinbizeps': return [mitte(p.hip, p.knie)];
+    case 'gesaess': return [p.hip];
+    case 'brust': return [torso(b, 0.78)];
+    case 'bauch': return [torso(b, 0.45)];
+    case 'lat': return [torso(b, 0.6)];
+    case 'oberer-ruecken': return [torso(b, 0.78)];
+    case 'bizeps': case 'trizeps': return [mitte(p.sch, p.ell)];
+    case 'schulter-vorne': case 'schulter-seitlich': case 'schulter-hinten': return [p.sch];
+    default: return [];
+  }
+}
+
+// ---------- Zeichnen ----------
+const FARBE = { rumpf: '#c9d5ce', glied: '#e8efeb', arm: '#e8efeb', hinten: '#b8c6bf' };
+function figurSvg(b, klasse) {
+  const teile = b.segs.map((s) => `<path class="ub-${s.k}" d="M${s.pts.map(P).join('L')}" stroke-width="${s.w}" stroke="${FARBE[s.k]}"/>`).join('');
+  const kopf = `<circle class="ub-kopf" cx="${r1(b.kopf[0])}" cy="${r1(b.kopf[1])}" r="${LEN.kopf}" fill="#e8efeb" stroke="none"/>`;
+  return `<g class="ub-k ${klasse}" fill="none" stroke-linecap="round" stroke-linejoin="round">${kopf}${teile}</g>`;
+}
+function pfeilSvg(sp) {
+  if (sp[0] === 'bogen') { // Kreisbogen: ['bogen', mitte, radius, von, bis]
+    const [, c, rad, a0, a1] = sp, pts = [];
+    for (let a = a0; a <= a1; a += 5) pts.push(plus(c, a, rad));
+    const spitze = pts[pts.length - 1], vor = pts[pts.length - 2];
+    return pfeilKopf(`M${pts.map(P).join('L')}`, spitze, wink(vor, spitze));
+  }
+  const [p0, p1, bog] = sp;
+  const len = dist(p0, p1);
+  if (len < 2) return '';
+  const n = [-(p1[1] - p0[1]) / len, (p1[0] - p0[0]) / len];
+  const m = [(p0[0] + p1[0]) / 2 + n[0] * bog, (p0[1] + p1[1]) / 2 + n[1] * bog];
+  const ang = wink(m, p1);
+  const rueck = plus(p1, ang + 180, 5);
+  return pfeilKopf(`M${P(p0)}Q${P(m)} ${P(rueck)}`, p1, ang);
+}
+function pfeilKopf(d, spitze, ang) {
+  const a = plus(spitze, ang + 150, 8), c = plus(spitze, ang - 150, 8);
+  return `<path class="ub-pf" d="${d}" fill="none" stroke="#4cc38a" stroke-width="2.8" stroke-linecap="round"/><path class="ub-pfk" d="M${P(spitze)}L${P(a)}L${P(c)}Z" fill="#4cc38a" stroke="#4cc38a" stroke-width="1" stroke-linejoin="round"/>`;
+}
+
+export function berechne(def) {
+  const ans = def.ansicht || 'seite';
+  const s = koerper(def.start, ans);
+  const e = def.ende ? koerper(def.ende, ans) : null;
+  return { s, e, ans };
+}
+
+export function bildSvg(def, name, muskeln) {
+  const c = berechne(def);
+  const teile = [];
+  teile.push(`<g class="ub-geraet" fill="none" stroke-linecap="round" stroke-linejoin="round">${def.geraet(c)}</g>`);
+  if (c.e) teile.push(figurSvg(c.e, 'ub-geist').replace('class="ub-k ub-geist"', `class="ub-k ub-geist" style="opacity:${def.geistOp ?? 0.45}"`));
+  teile.push(figurSvg(c.s, 'ub-start'));
+  for (const m of (muskeln || [])) {
+    for (const q of muskelPunkte(m, c.s)) teile.push(`<circle class="ub-muskel" cx="${r1(q[0])}" cy="${r1(q[1])}" r="4.2" fill="#f0a04b" fill-opacity=".8" stroke="#f0a04b"/>`);
+  }
+  if (c.e) for (const sp of def.pfeil(c)) teile.push(pfeilSvg(sp));
+  const label = `${name}: ${def.text}`;
+  return `<svg class="ub-svg" viewBox="${VB.join(' ')}" role="img" aria-label="${esc(label)}" xmlns="http://www.w3.org/2000/svg">${teile.join('')}</svg>`;
+}
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+
+// ---------- Öffentliche API ----------
+export const bildDefinition = (id) => D[id] || null;
+export const bildIds = () => NAMEN.slice();
+export const hatBild = (id) => !!D[id];
+
+export function bildMarkup(uebung) {
+  if (!uebung) return null;
+  let def = D[uebung.id], generisch = false;
+  if (!def) { const fb = KAT_FALLBACK[uebung.kategorie]; def = fb && D[fb]; generisch = true; }
+  if (!def) return null;
+  const name = uebung.name || uebung.id || 'Übung';
+  const muskeln = Array.isArray(uebung.muskeln) && uebung.muskeln.length ? uebung.muskeln : (generisch ? [] : ['']);
+  return { svg: bildSvg(def, generisch ? `${name} (Beispielbild)` : name, muskeln), generisch };
+}
+
+export function uebungBild(uebung, { gross = false } = {}) {
+  const m = bildMarkup(uebung);
+  if (!m || typeof document === 'undefined') return null;
+  const fig = document.createElement('figure');
+  fig.className = 'ub' + (gross ? ' ub-gross' : '') + (m.generisch ? ' ub-generisch' : '');
+  fig.innerHTML = m.svg;
+  return fig;
+}

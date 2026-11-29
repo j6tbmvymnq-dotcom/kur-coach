@@ -9,6 +9,7 @@ import { startPause, stoppe, timerWiederherstellen, wakeLockAn, wakeLockAus, ent
 
 const KATEGORIEN = { beine: 'Beine', ruecken: 'Rücken', brust: 'Brust', schulter: 'Schulter', arme: 'Arme', rumpf: 'Rumpf', cardio: 'Cardio' };
 const TECHNIK_HINWEIS = 'Erstes Mal: leichter Technik-Satz. Danach Satz für Satz um 5–10 % steigern (Isolation 2,5–5 %), bis 8–12 Wdh. mit 1–2 Wdh. Reserve gehen – ab diesem Gewicht zählen die Arbeitssätze.';
+const INFO_SVG = '<svg class="ico" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5"/><path d="M12 7.6h.01"/></svg>';
 const katName = (k) => KATEGORIEN[k] || k || 'Sonstige';
 
 export async function zeigeSession(S, training) {
@@ -21,6 +22,8 @@ export async function zeigeSession(S, training) {
   const extra = {};              // uebung_id -> zusätzliche Arbeitssätze
   const drafts = {};             // `${uebung_id}|${typ}|${nr}` -> {gewicht, wdh, rir}
   let aktivKey = null;
+  const warmOffen = {};          // uebung_id -> erledigte Aufwärmsätze aufgeklappt
+  let aufgewaermt = !!training.extra?.aufgewaermt;
   let readiness = null;
   try { readiness = (await ladeReadiness()).ampel; } catch { readiness = null; }
 
@@ -269,7 +272,7 @@ export async function zeigeSession(S, training) {
       type: 'button', class: 'step-btn', 'aria-label': `${label} ${name}`,
       onclick: () => { const neu = aendern(delta); inp.value = zfEingabe(neu); },
     }, h('span', { html: icon(zeichen, 28) }));
-    return h('div', { class: 'stepper' }, h('span', { class: 'feld-label' }, label), h('div', { class: 'stepper-reihe' }, knopf('minus', -1, 'verringern'), inp, knopf('plus', 1, 'erhöhen')));
+    return h('div', { class: 'stepper' }, h('span', { class: 'feld-label', 'aria-hidden': 'true' }, opts.kurz || label), h('div', { class: 'stepper-reihe' }, knopf('minus', -1, 'verringern'), inp, knopf('plus', 1, 'erhöhen')));
   }
 
   function aktiveZeile(row, d) {
@@ -285,7 +288,7 @@ export async function zeigeSession(S, training) {
       dr[feldName] = Math.max(min, calc.runde(alt + x * st, 2));
       return dr[feldName];
     };
-    const rir = h('div', { class: 'rir', role: 'radiogroup', 'aria-label': 'RIR' }, h('span', { class: 'feld-label' }, 'RIR (optional)'),
+    const rir = h('div', { class: 'rir', role: 'radiogroup', 'aria-label': 'RIR (optional)' }, h('span', { class: 'feld-label', 'aria-hidden': 'true' }, 'RIR'),
       h('div', { class: 'rir-reihe' }, ...[0, 1, 2, 3, 4].map((n) => h('button', {
         type: 'button', role: 'radio', 'aria-checked': String(dr.rir === n), class: 'rir-btn' + (dr.rir === n ? ' aktiv' : ''),
         onclick: (e) => {
@@ -295,9 +298,9 @@ export async function zeigeSession(S, training) {
       }, String(n)))));
     return h('div', { class: 'satz aktiv-satz' },
       h('div', { class: 'satz-kopf' }, h('strong', null, row.typ === 'aufwaermen' ? `Aufwärmen ${row.nr}` : `Satz ${row.nr}`),
-        row.typ === 'aufwaermen' ? h('span', { class: 'muted' }, row.text || 'leicht') : null),
-      (cardio || ohne || row.ohneGewicht) ? null : stepper('Gewicht (kg)', dr.gewicht, aend('gewicht', schritt, 0)),
-      stepper(cardio ? 'Minuten' : u.einheit === 's' ? 'Sekunden' : 'Wiederholungen', dr.wdh, aend('wdh', wSchritt, 0), { ganz: true }),
+        row.typ === 'aufwaermen' && row.text ? h('span', { class: 'muted' }, gym.kurzText(row.text)) : null),
+      (cardio || ohne || row.ohneGewicht) ? null : stepper('Gewicht (kg)', dr.gewicht, aend('gewicht', schritt, 0), { kurz: 'kg' }),
+      stepper(cardio ? 'Minuten' : u.einheit === 's' ? 'Sekunden' : 'Wiederholungen', dr.wdh, aend('wdh', wSchritt, 0), { ganz: true, kurz: cardio ? 'min' : u.einheit === 's' ? 'Sek.' : 'Wdh.' }),
       (cardio || row.typ !== 'arbeit') ? null : rir,
       (u.einheit === 's' && !cardio && row.typ === 'arbeit') ? h('button', { type: 'button', class: 'btn haken-btn', onclick: () => startCountdown(row, d, dr) }, h('span', { html: icon('play', 36) }), ' Start') : null,
       h('button', { type: 'button', class: 'btn primaer haken-btn', 'aria-label': 'Satz erledigt', onclick: () => haken(row, d, dr) },
@@ -309,7 +312,7 @@ export async function zeigeSession(S, training) {
     const cardio = gym.istCardio(u), ohne = gym.ohneGewicht(u);
     const name = row.typ === 'aufwaermen' ? `Aufwärmen ${row.nr}` : `Satz ${row.nr}`;
     const wert = cardio ? `${row.wdh ?? '–'} min`
-      : row.ohneGewicht ? `${row.text} · ${row.wdh ?? '–'} Wdh.`
+      : row.ohneGewicht ? `${gym.kurzText(row.text)} · ${row.wdh ?? '–'}`
       : `${(ohne ? '' : row.gewicht != null ? zf1(row.gewicht) + ' kg × ' : 'Gewicht? × ')}${row.wdh ?? '–'}${u.einheit === 's' ? ' s' : ''}`;
     if (row.erledigt) {
       const rir = row.erledigt.rir != null ? ` · RIR ${row.erledigt.rir}` : '';
@@ -320,15 +323,57 @@ export async function zeigeSession(S, training) {
       h('span', { class: 'haken-klein leer' }), h('span', { class: 'satz-name' }, name), h('span', { class: 'satz-wert' }, wert));
   }
 
-  function allgemeinAufwaermen() {
+  async function aufwaermenAbhaken() {
+    aufgewaermt = true;
+    try {
+      const extra = { ...(training.extra || {}), aufgewaermt: true };
+      await db.patch('trainings', training.id, { extra });
+      training.extra = extra;
+    } catch (e) { toast('Nicht gespeichert: ' + fehlerText(e)); }
+    zeichne();
+  }
+
+  function aufwaermInfo() {
     const vl = String(training.vorlage || '');
     const ok = vl.startsWith('ok'), uk = vl.startsWith('uk');
-    const zeile = (titel, text) => h('p', { class: 'klein-text' }, h('strong', null, titel + ': '), text);
-    return h('div', { class: 'karte' },
-      h('div', { class: 'klein-titel' }, 'Allgemein aufwärmen (5 min)'),
-      h('p', null, '3–5 min Rad oder Crosstrainer locker (leicht schwitzen, gut sprechen können), dann 1–2 min Gelenke mobilisieren:'),
-      !uk ? zeile('Oberkörper', 'Schulter- und Armkreisen, Band-Pull-Aparts') : null,
-      !ok ? zeile('Unterkörper', 'Hüftkreisen, Beinpendel, 10 Kniebeugen ohne Gewicht') : null);
+    sheet('Allgemein aufwärmen (5 min)', (body) => {
+      const zeile = (titel, text) => h('p', null, h('strong', null, titel + ': '), text);
+      body.append(h('p', null, '3–5 min Rad oder Crosstrainer locker (leicht schwitzen, gut sprechen können), dann 1–2 min Gelenke mobilisieren:'),
+        !uk ? zeile('Oberkörper', 'Schulter- und Armkreisen, Band-Pull-Aparts') : null,
+        !ok ? zeile('Unterkörper', 'Hüftkreisen, Beinpendel, 10 Kniebeugen ohne Gewicht') : null);
+    });
+  }
+
+  /** Eine Zeile: Haken "Aufgewärmt" + Info; verschwindet nach dem Abhaken bzw. mit dem ersten Satz */
+  function allgemeinAufwaermen() {
+    return h('div', { class: 'aufwaerm-zeile' },
+      h('button', { type: 'button', class: 'satz kompakt', onclick: aufwaermenAbhaken, 'aria-label': 'Allgemein aufgewärmt, abhaken' },
+        h('span', { class: 'haken-klein leer' }), h('span', { class: 'satz-name' }, 'Aufgewärmt'), h('span', { class: 'satz-wert' }, '5 min')),
+      h('button', { type: 'button', class: 'icon-btn info-btn', 'aria-label': 'Hinweise zum Aufwärmen', onclick: aufwaermInfo, html: INFO_SVG }));
+  }
+
+  /** Sheet "Hinweise zur Übung": alles, was nicht zum Trainieren selbst nötig ist */
+  function uebungInfo(d, letztText, heuteText) {
+    const { u, v, rows } = d;
+    const cardio = gym.istCardio(u), ohne = gym.ohneGewicht(u);
+    const technik = !cardio && !ohne && !v.gewicht;
+    const erstesMal = !hist.get(u.id)?.[0] && !u.einstellung;
+    const meta = [katName(u.kategorie), u.geraet].filter(Boolean).join(' · ');
+    sheet('Hinweise zur Übung', (body, close) => {
+      const block = (titel, ...kinder) => h('div', { class: 'info-block' }, h('div', { class: 'klein-titel' }, titel), ...kinder);
+      body.append(h('p', { class: 'muted' }, `${u.name}${meta ? ' · ' + meta : ''}`));
+      body.append(block('Vorschlag',
+        h('p', null, h('span', { class: 'muted' }, 'Letztes Mal: '), letztText || 'noch keine Daten'),
+        h('p', null, h('span', { class: 'muted' }, 'Heute: '), heuteText),
+        !cardio && v.grund ? h('p', { class: 'muted' }, v.grund) : null,
+        v.hinweis ? h('div', { class: 'hinweis' }, v.hinweis) : null));
+      if (technik) body.append(block('Gewicht finden', h('div', { class: 'hinweis' }, TECHNIK_HINWEIS)));
+      const warm = rows.filter((r) => r.typ === 'aufwaermen' && r.ohneGewicht);
+      if (warm.length) body.append(block('Aufwärmen', ...warm.map((r) => h('p', null, `${r.text} · ${r.wdh ?? '–'}`))));
+      if (u.notiz) body.append(block('Notiz', h('p', null, u.notiz)));
+      if (erstesMal) body.append(h('div', { class: 'hinweis' }, 'Erstes Mal an dieser Übung: Geräteeinstellung notieren und ein Foto machen.'));
+      body.append(h('button', { type: 'button', class: 'btn', onclick: () => { close(); geraetBearbeiten(u); } }, h('span', { html: icon('gear', 20) }), ' Geräteeinstellung und Notiz'));
+    });
   }
 
   function zeichne() {
@@ -339,10 +384,11 @@ export async function zeigeSession(S, training) {
     const aktivRow = offen.find((r) => `${u.id}|${r.typ}|${r.nr}` === aktivKey) || offen[0] || null;
     const letzte = hist.get(u.id)?.[0];
     const letztText = letzte ? (cardio ? `${letzte.saetze.filter((s) => s.typ === 'arbeit').reduce((a, s) => a + (s.wdh || 0), 0)} min` : calc.letztesMalText(letzte.saetze)) : null;
-    const heuteText = cardio ? `${v.wdhZiel[0]} min`
+    const heuteWert = cardio ? `${v.wdhZiel[0]} min`
       : ohne ? `${v.wdhMin}–${v.wdhMax}${u.einheit === 's' ? ' s' : ' Wdh.'}`
-        : v.gewicht != null ? `${zf1(v.gewicht)} kg × ${v.wdhMin}–${v.wdhMax}` : 'Gewicht selbst wählen';
-    const erstesMal = !letzte && !u.einstellung;
+        : v.gewicht != null ? `${zf1(v.gewicht)} kg × ${v.wdhMin}–${v.wdhMax}` : null;
+    const heuteText = heuteWert || 'Gewicht selbst wählen';
+    const zielText = heuteWert ? `Heute ${heuteWert}` : 'Erstes Mal: Gewicht finden';
     const technik = !cardio && !ohne && !v.gewicht;
     const arbeitFertig = rows.filter((r) => r.typ === 'arbeit').every((r) => r.erledigt);
     const letzteUebung = idx >= plan.length - 1;
@@ -352,28 +398,46 @@ export async function zeigeSession(S, training) {
       h('button', { type: 'button', class: 'btn klein sess-uebersicht', onclick: uebersicht }, h('span', { html: icon('list', 20) }), ` Übung ${idx + 1} / ${plan.length}`),
       h('button', { type: 'button', class: 'btn klein', onclick: () => mehrMenue(u) }, 'Mehr'));
 
-    // Einklappbar: Begründung, Hinweise, Technik, Notiz (offen, wenn wichtig)
-    const info = [];
-    if (!cardio && v.grund) info.push(h('div', { class: 'klein-text' }, v.grund));
-    if (v.hinweis) info.push(h('div', { class: 'hinweis' }, v.hinweis));
-    if (technik) info.push(h('div', { class: 'hinweis' }, TECHNIK_HINWEIS));
-    if (u.notiz) info.push(h('div', { class: 'muted klein-text' }, 'Notiz: ' + u.notiz));
-    if (erstesMal) info.push(h('div', { class: 'hinweis' }, 'Erstes Mal an dieser Übung: Geräteeinstellung notieren (Mehr, Geräteeinstellung) und ein Foto machen.'));
-    const meta = [katName(u.kategorie), u.geraet, u.einstellung ? `Einstellung: ${u.einstellung}` : null].filter(Boolean).join(' · ');
+    // Übungsgrafik: Modul kann fehlen oder nichts liefern -> Slot bleibt leer (und ausgeblendet), nie ein Fehler
+    const bild = h('div', { class: 'sess-bild' });
+    try {
+      import('./uebung-bilder.js').then((m) => {
+        const b = m && typeof m.uebungBild === 'function' ? m.uebungBild(u) : null;
+        if (!b) return;
+        if (typeof b === 'string') bild.innerHTML = b; else if (b.nodeType) bild.append(b);
+      }).catch(() => {});
+    } catch { /* Modul nicht vorhanden */ }
 
+    const warnung = gym.sicherheitsZeile(u.notiz);
+    const hatInfo = !!(v.hinweis || technik || u.notiz || (!letzte && !u.einstellung));
     const karte = h('div', { class: 'karte uebung-karte' },
-      h('div', { class: 'muted klein-text' }, meta),
-      h('h1', { class: 'titel' }, u.name),
-      h('div', { class: 'vergleich kompakt' },
-        h('span', null, h('span', { class: 'muted' }, 'Letztes Mal '), letztText || 'noch keine Daten'),
-        h('span', null, h('span', { class: 'muted' }, '→ Heute '), h('strong', null, heuteText))),
-      info.length ? h('details', { class: 'kopf-info', open: (erstesMal || technik || !!v.hinweis) ? true : null },
-        h('summary', null, 'Begründung und Hinweise'), ...info) : null);
+      h('div', { class: 'uebung-kopfzeile' },
+        h('h1', { class: 'titel' }, u.name),
+        h('button', { type: 'button', class: 'icon-btn info-btn' + (hatInfo ? ' mit-punkt' : ''), 'aria-label': 'Hinweise zur Übung', onclick: () => uebungInfo(d, letztText, heuteText), html: INFO_SVG })),
+      bild,
+      h('div', { class: 'ziel-zeile' }, zielText),
+      u.einstellung ? h('div', { class: 'chips' }, h('button', { type: 'button', class: 'chip', 'aria-label': `Geräteeinstellung: ${u.einstellung}`, onclick: () => geraetBearbeiten(u) }, u.einstellung)) : null,
+      warnung ? h('div', { class: 'warn-zeile' }, h('span', { html: icon('alert', 20) }), h('span', null, warnung)) : null);
 
     const nochLeer = !saetze.some((s) => !s.geloescht);
-    const allg = nochLeer ? allgemeinAufwaermen() : null;
+    const allg = nochLeer && !aufgewaermt ? allgemeinAufwaermen() : null;
 
-    const liste = h('div', { class: 'saetze' }, ...rows.map((r) => (aktivRow && r === aktivRow ? aktiveZeile(r, d) : kompakteZeile(r, d))),
+    // Hevy/Strong-Muster: erledigte Aufwärmsätze zu einer Zeile falten, Fokus auf dem nächsten offenen Satz
+    const warmRows = rows.filter((r) => r.typ === 'aufwaermen');
+    const warmFertig = warmRows.length > 0 && warmRows.every((r) => r.erledigt) && !(aktivRow && aktivRow.typ === 'aufwaermen');
+    const zeilenKnoten = [];
+    rows.forEach((r) => {
+      if (warmFertig && r.typ === 'aufwaermen') {
+        if (r === warmRows[0]) {
+          zeilenKnoten.push(h('button', { type: 'button', class: 'satz kompakt erledigt warm-falt', 'aria-expanded': String(!!warmOffen[u.id]),
+            onclick: () => { warmOffen[u.id] = !warmOffen[u.id]; zeichne(); } },
+          h('span', { class: 'haken-klein', html: icon('check', 20) }), h('span', { class: 'satz-name' }, 'Aufwärmen erledigt'), h('span', { class: 'satz-wert' }, String(warmRows.length))));
+        }
+        if (!warmOffen[u.id]) return;
+      }
+      zeilenKnoten.push(aktivRow && r === aktivRow ? aktiveZeile(r, d) : kompakteZeile(r, d));
+    });
+    const liste = h('div', { class: 'saetze' }, ...zeilenKnoten,
       h('button', { type: 'button', class: 'btn klein satz-plus', onclick: () => { extra[u.id] = (extra[u.id] || 0) + 1; aktivKey = null; zeichne(); } }, h('span', { html: icon('plus', 18) }), ' Satz'));
 
     const unten = h('div', { class: 'sess-unten' },
@@ -422,7 +486,7 @@ export async function zeigeSession(S, training) {
     requestAnimationFrame(() => {
       if (allg) { window.scrollTo(0, 0); return; }
       const ziel = inhalt.querySelector('.aktiv-satz');
-      if (ziel) ziel.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      if (ziel) ziel.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
       else window.scrollTo({ top: 0, behavior: 'smooth' });
     });
   }
