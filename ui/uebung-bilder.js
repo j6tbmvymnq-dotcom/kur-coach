@@ -236,11 +236,11 @@ const HAENGT = LEN.oa + LEN.ua - 0.1;
 
 // 8 Rumänisches Kreuzheben (KH)
 {
-  const H0 = [97, 93], R0 = -90, H1 = [79, 103], R1 = -20, A = [100, 133];
-  const g0 = so(H0, R0, 6, 29.5), g1 = [103, 117];
+  const H0 = [97, 93], R0 = -90, H1 = [76, 100], R1 = -15, A = [100, 133];
+  const g0 = so(H0, R0, 6, 29.5), g1 = [104, 118];
   D['rumaenisches-kreuzheben-kh'] = {
     text: 'Kurzhanteln vor den Beinen, Rücken gerade, Gesäß nach hinten schieben und Hanteln an den Schienbeinen entlang absenken.',
-    start: { h: H0, r: R0, hand: g0, fuss: A }, ende: { h: H1, r: R1, k: -25, hand: g1, fuss: A },
+    start: { h: H0, r: R0, hand: g0, fuss: A }, ende: { h: H1, r: R1, k: -18, hand: g1, fuss: A },
     kontakte: [['s', 'hand', g0], ['e', 'hand', g1], ['s', 'fuss', A], ['e', 'fuss', A]],
     boden: ['fuss'],
     geraet: () => geist(KhG(g1)) + Bo(),
@@ -566,18 +566,17 @@ const HAENGT = LEN.oa + LEN.ua - 0.1;
   };
 }
 
-// 29 Rudergerät
+// 29 Rudergerät (Endphase des Zugs)
 {
-  const FU = [132, 108], H0 = [108, 112], R0 = -45, H1 = [92, 112], R1 = -100;
-  const g0 = [160, 98], g1 = [104, 92], fw = [168, 110];
-  const sitz = (h) => Pd([h[0] - 8, 118], [h[0] + 8, 118], 6) + Lg([h[0], 120], [h[0], 124], 3);
+  const FU = [132, 108], H = [94, 112], R = -100, g = [103, 97], fw = [168, 110];
   D['rudergeraet'] = {
     text: 'Beine strecken, dann Oberkörper zurücklehnen und Griff zum Bauch ziehen; danach in umgekehrter Reihenfolge zurück.',
-    start: { h: H0, r: R0, hand: g0, fuss: FU, fa: -70 }, ende: { h: H1, r: R1, hand: g1, fuss: FU, fa: -70 },
-    kontakte: [['s', 'hand', g0], ['e', 'hand', g1], ['s', 'fuss', FU], ['e', 'fuss', FU]],
-    geraet: () => Pd([50, 126], [150, 126], 4) + Lg([150, 126], [150, F], 3) + Lg([60, 126], [60, F], 3) + Pd([138, 98], [130, 122], 4) + Ci(fw, 13) + Ci(fw, 3, 'ub-gf') + Lg([158, 102], g0, 1.8)
-      + sitz(H0) + geist(sitz(H1) + Lg([158, 102], g1, 1.8)) + Griff(g0) + geist(Griff(g1)) + Bo(),
-    pfeil: () => [[[g0[0] - 4, 74], [g1[0] + 8, 74], 0]],
+    start: { h: H, r: R, hand: g, fuss: FU, fa: -70 }, ende: null,
+    kontakte: [['s', 'hand', g], ['s', 'fuss', FU]],
+    geraet: () => Pd([50, 126], [150, 126], 5) + Lg([150, 126], [150, F], 3) + Lg([60, 126], [60, F], 3) + Pd([138, 98], [130, 122], 5) + Ci(fw, 13) + Ci(fw, 3, 'ub-gf')
+      + Pd([86, 118], [102, 118], 6) + Lg([94, 120], [94, 124], 3) + Lg([156, 104], g, 1.8) + Griff(g) + Bo(),
+    pfeil: () => [],
+    halt: () => pfeilSvg([[150, 89], [114, 86], 0]),
   };
 }
 
