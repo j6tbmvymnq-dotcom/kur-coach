@@ -371,4 +371,52 @@ export default function (t) {
     t.gleich(C.trainingMinuten({ art: 'rad', datum: '2026-11-28', minuten: 200 }, jetzt), 200, 'andere Arten unverändert');
     t.gleich(C.trainingsSumme([offenGestern, { art: 'rad', minuten: 40 }, { minuten: 20 }], jetzt), 60, 'Summe: nicht beendet zählt 0');
   }
+  // ------------------------------------------------------------ Tagesstand (KURKONTEXT "jetzt")
+  t.gruppe('Tagesstand');
+  {
+    const tw = [
+      { datum: '2026-11-24', schritte: 10000, distanz_km: 7.5 },
+      { datum: '2026-11-26', schritte: 20000, distanz_km: 15.2 },
+      { datum: '2026-11-28', schritte: 5000, distanz_km: 3.9 },
+      { datum: '2026-11-29', schritte: 500, distanz_km: 0.4 },
+      { datum: '2026-11-10', schritte: 10000, distanz_km: 5 },
+    ];
+    const sl = C.schrittlaenge(tw, 179, '2026-11-30');
+    t.wahr(sl.quelle === 'gemessen' && Math.abs(sl.m - 0.76) < 1e-9, 'Schrittlänge: Median 0,76 m');
+    const fb = C.schrittlaenge([], 180, '2026-11-30');
+    t.wahr(fb.quelle === 'groesse' && Math.abs(fb.m - 0.747) < 1e-9, 'Schrittlänge Fallback 0,415 × Größe');
+    t.gleich(C.schrittlaenge([], null, '2026-11-30'), null, 'Schrittlänge ohne Daten und Größe: null');
+    t.wahr(C.schrittlaenge([{ datum: '2026-11-29', schritte: 10000, distanz_km: 1 }], 180, '2026-11-30').quelle === 'groesse', 'unplausible Schrittlänge (0,1 m) verworfen');
+    t.wahr(Math.abs(C.schritteInKm(3580, 0.76) - 2.7208) < 1e-9, 'fehlende km: 3.580 × 0,76 m = 2,72 km');
+    t.gleich(C.schritteInKm(null, 0.76), null, 'km ohne Schritte: null');
+    t.gleich(C.minutenText(130), '2 h 10', 'minutenText 130 = 2 h 10');
+    t.gleich(C.minutenText(45), '45 min', 'minutenText 45');
+    t.gleich(C.minutenText(120), '2 h', 'minutenText 120 = 2 h');
+    const nt = C.naechsterTermin([{ start: '10:00:00', titel: 'Kraft' }, { start: '15:00:00', titel: 'Sport' }, { start: '20:00:00', titel: 'Runde' }], 12 * 60 + 50);
+    t.wahr(nt.titel === 'Sport' && nt.start === '15:00' && nt.inMin === 130, 'nächster Termin 15:00 in 130 min');
+    t.gleich(C.naechsterTermin([{ start: '10:00:00', titel: 'Kraft' }], 12 * 60), null, 'kein Termin mehr: null');
+
+    const jetzt = new Date(2026, 10, 30, 12, 50);
+    const st = C.tagesstand({
+      datum: '2026-11-30', jetzt, tageswerte: tw, profil: { groesse_cm: 179 },
+      tag: { schritte: 6420, aktive_kcal: 420 }, gestern: { schlaf_min: 440, hrv_ms: 52, ruhepuls: 54 },
+      ziele: { kcal: 2058, schritte: 10000, makros: { protein: 153 } },
+      mahlzeiten: [{ zeit: '12:30', typ: 'mittag', kcal: 720, protein: 54 }, { zeit: '07:45:00', typ: 'fruehstueck', kcal: 520, protein: 38 }],
+      trainings: [
+        { id: 'a', datum: '2026-11-30', start: '10:02', minuten: 63, art: 'kraft', titel: 'Kraft Unterkörper B', quelle: 'app' },
+        { id: 'b', datum: '2026-11-30', start: '09:00', minuten: 25, art: 'gehen', quelle: 'apple-health' },
+      ],
+      termine: [{ start: '15:00:00', titel: 'Sporteinheit' }], saetzeProTraining: { a: 18 },
+    });
+    t.gleich(st.uhrzeit, '12:50', 'Tagesstand: Uhrzeit');
+    t.wahr(st.schritte.fehlen === 3580 && Math.abs(st.schritte.km - 2.7208) < 1e-6, 'Tagesstand: fehlende Schritte und km');
+    t.wahr(st.kcal.ist === 1240 && st.kcal.uebrig === 818 && st.protein.ist === 92 && st.protein.fehlen === 61, 'Tagesstand: kcal und Protein');
+    t.gleich(st.trainingsMin, 88, 'Tagesstand: Trainingsminuten');
+    t.gleich(st.gegessen[0].zeit, '07:45', 'Tagesstand: Mahlzeiten nach Zeit');
+    t.wahr(st.erledigt.find((e) => e.titel === 'Kraft Unterkörper B').bis === '11:05' && st.erledigt.find((e) => e.health).titel === 'Gehen', 'Tagesstand: Ende berechnet, Health-Titel aus Art');
+    t.wahr(st.nacht.schlafMin === 440 && st.naechster.inMin === 130, 'Tagesstand: Nacht (gestern) und nächster Termin');
+    const leer = C.tagesstand({ datum: '2026-11-30', jetzt, ziele: {} });
+    t.wahr(!leer.schritte && !leer.kcal && !leer.nacht && !leer.naechster && leer.erledigt.length === 0, 'Tagesstand ohne Daten: nichts erfunden');
+  }
+
 }

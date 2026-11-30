@@ -132,6 +132,54 @@ export async function ladeWochenbericht(d) {
   } catch { return null; }
 }
 
+/** Ist-Stand von heute für den KURKONTEXT; bei jedem Fehler null (Kontext bleibt nutzbar) */
+export async function ladeJetzt(d, jetzt = new Date()) {
+  try {
+    const [tageswerte, saetze] = await Promise.all([db.all('tageswerte'), db.all('saetze')]);
+    const gestern = tageswerte.find((t) => t.datum === calc.addTage(d.datum, -1)) || {};
+    const heuteIds = new Set(d.trainings.map((t) => t.id));
+    const saetzeProTraining = {};
+    for (const s of saetze) if (!s.geloescht && s.typ === 'arbeit' && heuteIds.has(s.training_id)) saetzeProTraining[s.training_id] = (saetzeProTraining[s.training_id] || 0) + 1;
+    return calc.tagesstand({
+      datum: d.datum, jetzt, tag: d.tag, gestern, tageswerte, profil: d.profil || {}, ziele: d.ziele,
+      mahlzeiten: d.mahlzeiten, trainings: d.trainings, termine: d.termine, saetzeProTraining,
+    });
+  } catch { return null; }
+}
+
+/** Offene Punkte der aktuellen Checklisten-Slots (Text), bei Fehler [] */
+export async function ladeOffeneCheckliste(d, jetzt = new Date()) {
+  try {
+    const slot = calc.slotNachUhrzeit(jetzt, slotStarts(d.einst));
+    const [punkte, status] = await Promise.all([punkteFuerSlot(slot, d), db.byDatum('checklisten_status', d.datum)]);
+    const erledigt = new Set(status.filter((s) => !s.geloescht).map((s) => s.punkt_id));
+    return punkte.filter((p) => !p.termin && !erledigt.has(p.id)).map((p) => String(p.text || '').trim()).filter(Boolean);
+  } catch { return []; }
+}
+
+/** Letzte Einheit der Vorlage, die heute im Plan steht (Terminname enthält Vorlagennamen); sonst null */
+export async function ladeLetzteEinheit(d) {
+  try {
+    const k = await gym.ladeUebungen(db);
+    const norm = (x) => String(x || '').toLowerCase().replace(/\s+/g, ' ').trim();
+    const titel = d.termine.map((t) => norm(t.titel));
+    const key = Object.keys(k.vorlagen).find((v) => k.vorlagen[v]?.name && titel.some((x) => x.includes(norm(k.vorlagen[v].name))));
+    if (!key) return null;
+    const letzte = (await gym.letzteKrafteinheiten(db, 20)).find((t) => t.vorlage === key && t.datum < d.datum);
+    if (!letzte) return null;
+    const saetze = (await db.all('saetze', (s) => s.training_id === letzte.id && !s.geloescht && s.typ === 'arbeit' && s.gewicht != null))
+      .sort((a, b) => (a.reihenfolge || 0) - (b.reihenfolge || 0));
+    const proUebung = new Map();
+    for (const s of saetze) {
+      const alt = proUebung.get(s.uebung_id);
+      const n = (alt?.saetze || 0) + 1;
+      if (!alt || s.gewicht > alt.gewicht) proUebung.set(s.uebung_id, { name: k.map.get(s.uebung_id)?.name || s.uebung_id, gewicht: s.gewicht, wdh: s.wdh, saetze: n });
+      else alt.saetze = n;
+    }
+    return { name: k.vorlagen[key].name, datum: letzte.datum, uebungen: [...proUebung.values()] };
+  } catch { return null; }
+}
+
 /** KURKONTEXT-Text für den Tagesstart */
 export async function baueKurkontext() {
   const d = await ladeTag();
@@ -174,6 +222,10 @@ export async function baueKurkontext() {
     readiness: readinessKurz(d.readiness),
     umfaenge: umf,
     woche: await ladeWochenbericht(d),
+    jetzt: await ladeJetzt(d),
+    offenCheckliste: await ladeOffeneCheckliste(d),
+    letzteEinheit: await ladeLetzteEinheit(d),
+    sperre: d.einst.aerztliche_sperre || [],
     checkin: ci ? { datum: ci.datum, stimmung: ci.stimmung_1_5 ?? null, energie: ci.extra?.energie_abend ?? null, hunger: ci.hunger_1_5 ?? null, muskelkater: ci.extra?.muskelkater ?? null, gut: ci.notiz ?? null } : null,
     hinweise,
   };

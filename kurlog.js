@@ -1,5 +1,5 @@
 // kurlog.js – KURLOG-Parser/Import und KURKONTEXT-Erzeugung (reine Funktionen, kein DOM, keine DB-Importe)
-import { zahl } from './calc.js';
+import { zahl, minutenText } from './calc.js';
 
 const DATUM_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -348,6 +348,68 @@ const ganz = v => { const n = zahl(v); return n == null ? '–' : String(Math.ro
 const tausend = v => { const n = zahl(v); return n == null ? '–' : String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '.'); };
 const txtOderStrich = v => (fehlt(v) ? '–' : String(v));
 
+const TYP_NAMEN = { fruehstueck: 'Frühstück', mittag: 'Mittag', abendessen: 'Abendessen', snack: 'Snack' };
+
+/** Block "jetzt": Ist-Stand von heute (nur vorhandene Werte). Fehler -> leer, der Rest des KURKONTEXT bleibt nutzbar. */
+export function jetztZeilen(j, s = {}) {
+  const out = [];
+  try {
+    if (j && typeof j === 'object') {
+      const zl = [];
+      const sc = j.schritte;
+      if (sc && !fehlt(sc.ist ?? sc.ziel)) {
+        const ziel = fehlt(sc.ziel) ? '' : `/${tausend(sc.ziel)}`;
+        const fe = !fehlt(sc.fehlen) ? (sc.fehlen > 0 ? ` (fehlen ${tausend(sc.fehlen)}${fehlt(sc.km) ? '' : ` ≈ ${dez(sc.km, 1)} km`})` : ' (Ziel erreicht)') : '';
+        zl.push(`schritte ${tausend(sc.ist ?? 0)}${ziel}${fe}`);
+      }
+      if (j.kcal) zl.push(`kcal ${tausend(j.kcal.ist)}${fehlt(j.kcal.ziel) ? '' : `/${tausend(j.kcal.ziel)}`}${fehlt(j.kcal.uebrig) ? '' : ` (${j.kcal.uebrig >= 0 ? 'übrig' : 'drüber'} ${tausend(Math.abs(j.kcal.uebrig))})`}`);
+      if (j.protein) zl.push(`protein ${ganz(j.protein.ist)}${fehlt(j.protein.ziel) ? '' : `/${ganz(j.protein.ziel)}`} g${!fehlt(j.protein.fehlen) && j.protein.fehlen > 0 ? ` (fehlen ${ganz(j.protein.fehlen)})` : ''}`);
+      if (!fehlt(j.aktiveKcal)) zl.push(`aktive_kcal ${tausend(j.aktiveKcal)}`);
+      if (!fehlt(j.trainingsMin)) zl.push(`trainingsminuten ${ganz(j.trainingsMin)}`);
+      if (!fehlt(j.wasserMl)) zl.push(`wasser ${dez(j.wasserMl / 1000, 1)} l`);
+      if (!fehlt(j.schrittlaengeM)) zl.push(`schrittlaenge ${dez(j.schrittlaengeM, 2)} m`);
+      if (zl.length) out.push(`stand_heute (${txtOderStrich(j.uhrzeit)}): ${zl.join(' | ')}`);
+      const er = (Array.isArray(j.erledigt) ? j.erledigt : []).map((e) => {
+        const dauer = fehlt(e.min) ? null : `${ganz(e.min)} min`;
+        if (e.laeuft) return `${e.titel} läuft seit ${txtOderStrich(e.von)}`;
+        const zeit = e.von && e.bis ? ` ${e.von}–${e.bis}` : '';
+        const det = [dauer, e.saetze ? `${e.saetze} Arbeitssätze` : null].filter(Boolean).join(', ');
+        return `${e.titel}${zeit}${det ? ` (${det})` : ''}${e.health ? ' (Health)' : ''}`;
+      });
+      if (er.length) out.push(`erledigt_heute: ${er.join(' | ')}`);
+      const ge = Array.isArray(j.gegessen) ? j.gegessen : [];
+      if (ge.length) {
+        const f = (m) => `${m.zeit ? m.zeit + ' ' : ''}${TYP_NAMEN[m.typ] || m.typ || 'Essen'} ${tausend(m.kcal)}/${ganz(m.protein)}`;
+        let teile = ge.map(f);
+        if (ge.length > 6) {
+          const rest = ge.slice(5);
+          teile = [...ge.slice(0, 5).map(f), `+${rest.length} weitere ${tausend(rest.reduce((a, m) => a + (zahl(m.kcal) || 0), 0))}/${ganz(rest.reduce((a, m) => a + (zahl(m.protein) || 0), 0))}`];
+        }
+        out.push(`gegessen_heute (kcal/g protein): ${teile.join(' | ')}`);
+      }
+      const n = j.nacht;
+      if (n) {
+        const nl = [];
+        if (!fehlt(n.schlafMin)) nl.push(`schlaf ${Math.floor(n.schlafMin / 60)} h ${String(Math.round(n.schlafMin % 60)).padStart(2, '0')}`);
+        if (!fehlt(n.hrv)) nl.push(`hrv ${ganz(n.hrv)} ms`);
+        if (!fehlt(n.ruhepuls)) nl.push(`ruhepuls ${ganz(n.ruhepuls)}`);
+        if (nl.length) out.push(`letzte_nacht: ${nl.join(' | ')}`);
+      }
+      const nt = j.naechster;
+      if (nt && nt.start) out.push(`naechster_termin: ${nt.start} ${txtOderStrich(nt.titel)}${fehlt(nt.inMin) ? '' : ` (in ${minutenText(nt.inMin)})`}`);
+    }
+    const off = Array.isArray(s.offenCheckliste) ? s.offenCheckliste.filter((x) => !fehlt(x)) : [];
+    if (off.length) out.push(`offen_checkliste: ${off.slice(0, 4).join(' | ')}${off.length > 4 ? ` | +${off.length - 4}` : ''}`);
+    const le = s.letzteEinheit;
+    if (le && Array.isArray(le.uebungen) && le.uebungen.length) {
+      out.push(`letzte_einheit ${txtOderStrich(le.name)} (${txtOderStrich(le.datum)}): ${le.uebungen.slice(0, 5).map((u) => `${u.name} ${u.saetze ? u.saetze + '×' : ''}${dez(u.gewicht, 1).replace(',0', '')} kg × ${ganz(u.wdh)}`).join(' | ')}`);
+    }
+    const sp = Array.isArray(s.sperre) ? s.sperre.filter((x) => !fehlt(x)) : [];
+    if (sp.length) out.push(`aerztliche_sperre: ${sp.join(', ')}`);
+  } catch { return []; }
+  return out;
+}
+
 export function kurkontext(s = {}) {
   const p = s.profil || {}, z = s.ziele || {}, g = s.gestern || {}, tr = s.trend;
   const zeilen = ['KURKONTEXT v1'];
@@ -365,6 +427,7 @@ export function kurkontext(s = {}) {
   };
   zeilen.push(`plan_heute: ${planZeile(s.plan)}`);
   if (s.planMorgen !== undefined) zeilen.push(`plan_morgen: ${planZeile(s.planMorgen)}`);
+  zeilen.push(...jetztZeilen(s.jetzt, s));
   const u = s.umfaenge;
   if (u && ['schulter', 'brust', 'taille', 'arm'].some(k => !fehlt(u[k]))) {
     const vh = !fehlt(u.verhaeltnis) ? ` | schulter/taille ${dez(u.verhaeltnis, 2)}` : '';

@@ -131,6 +131,22 @@ export default function (t) {
     t.wahr(!kurkontext({ tag: 5, datum: '2026-11-29', woche: { tempoKg: null, saetze: [] } }).includes('woche'), 'kurkontext: leere Woche = kein Block');
     t.wahr(kk.split(String.fromCharCode(10)).filter((x) => x.startsWith('- ')).length <= 6, 'Wochenblock kompakt');
   }
+  {
+    const jetzt = { uhrzeit: '12:50', schritte: { ist: 6420, ziel: 10000, fehlen: 3580, km: 2.72 }, schrittlaengeM: 0.76, kcal: { ist: 1240, ziel: 2058, uebrig: 818 }, protein: { ist: 92, ziel: 153, fehlen: 61 }, aktiveKcal: 420, trainingsMin: 62,
+      erledigt: [{ titel: 'Kraft Unterkörper B', von: '10:02', bis: '11:05', min: 63, saetze: 18 }, { titel: 'Gehen', min: 25, health: true }, { titel: 'Kraft', von: '12:40', laeuft: true }],
+      gegessen: [{ zeit: '07:45', typ: 'fruehstueck', kcal: 520, protein: 38 }, { zeit: '12:30', typ: 'mittag', kcal: 720, protein: 54 }],
+      nacht: { schlafMin: 440, hrv: 52, ruhepuls: 54 }, naechster: { start: '15:00', titel: 'Sporteinheit', inMin: 130 } };
+    const kk = kurkontext({ tag: 5, kurTage: 21, datum: '2026-11-30', profil: {}, ziele: {}, plan: [], jetzt, offenCheckliste: ['Kreatin', 'Wasser'], letzteEinheit: { name: 'Unterkörper B', datum: '2026-11-27', uebungen: [{ name: 'Beinpresse', gewicht: 140, wdh: 10, saetze: 3 }] }, sperre: ['sauna'] });
+    t.wahr(kk.includes('stand_heute (12:50): schritte 6.420/10.000 (fehlen 3.580 ≈ 2,7 km) | kcal 1.240/2.058 (übrig 818) | protein 92/153 g (fehlen 61) | aktive_kcal 420 | trainingsminuten 62 | schrittlaenge 0,76 m'), 'jetzt: stand_heute');
+    t.wahr(kk.includes('erledigt_heute: Kraft Unterkörper B 10:02–11:05 (63 min, 18 Arbeitssätze) | Gehen (25 min) (Health) | Kraft läuft seit 12:40'), 'jetzt: erledigt_heute');
+    t.wahr(kk.includes('gegessen_heute (kcal/g protein): 07:45 Frühstück 520/38 | 12:30 Mittag 720/54'), 'jetzt: gegessen_heute');
+    t.wahr(kk.includes('letzte_nacht: schlaf 7 h 20 | hrv 52 ms | ruhepuls 54') && kk.includes('naechster_termin: 15:00 Sporteinheit (in 2 h 10)'), 'jetzt: Nacht und nächster Termin');
+    t.wahr(kk.includes('offen_checkliste: Kreatin | Wasser') && kk.includes('letzte_einheit Unterkörper B (2026-11-27): Beinpresse 3×140 kg × 10') && kk.includes('aerztliche_sperre: sauna'), 'jetzt: Checkliste, letzte Einheit, Sperre');
+    const viele = kurkontext({ tag: 1, datum: '2026-11-30', jetzt: { uhrzeit: '20:00', gegessen: Array.from({ length: 8 }, (_, i) => ({ zeit: '1' + i + ':00', typ: 'snack', kcal: 100, protein: 5 })) } });
+    t.wahr(viele.includes('+3 weitere 300/15'), 'jetzt: mehr als 6 Mahlzeiten zusammengefasst');
+    t.wahr(!/stand_heute|erledigt_heute|gegessen_heute|letzte_nacht|naechster_termin|offen_checkliste/.test(kurkontext({ tag: 1, datum: '2026-11-30', jetzt: null })), 'jetzt: ohne Daten kein Block');
+    t.wahr(kurkontext({ tag: 1, datum: '2026-11-30', jetzt: { uhrzeit: '9:00', schritte: 5, erledigt: 'kaputt' } }).includes('KURKONTEXT v1'), 'jetzt: kaputte Daten werfen nicht');
+  }
   return uebernehmen(n, fakeDb).then(async anzahl => {
     t.gleich(anzahl, 7, 'uebernehmen gibt Anzahl zurück');
     t.wahr(log.some(l => l[0] === 'patch' && l[1] === 'tageswerte' && l[2] === '2026-11-29'), 'tageswerte per patch(datum)');

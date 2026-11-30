@@ -683,3 +683,122 @@ export function checkinFelder({ stimmung, energie, hunger, muskelkater, gut } = 
   if (Object.keys(ex).length) f.extra = { ...(altExtra || {}), ...ex };
   return f;
 }
+
+// ---------------------------------------------------------------- Tagesstand ("jetzt") für den KURKONTEXT
+/** Median einer Zahlenliste (leer -> null) */
+export function median(liste = []) {
+  const a = liste.filter((x) => typeof x === 'number' && isFinite(x)).sort((x, y) => x - y);
+  if (!a.length) return null;
+  const m = a.length >> 1;
+  return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
+}
+
+/**
+ * Persönliche Schrittlänge in Metern: Median distanz_km/schritte der Tage der letzten 7 Tage bis `heute`
+ * (nur Tage mit >= 1.000 Schritten, plausibel 0,4–1,2 m). Sonst 0,415 × Größe. {m, quelle} oder null.
+ */
+export function schrittlaenge(tageswerte = [], groesseCm = null, heute = isoDatum()) {
+  const ab = addTage(heute, -6);
+  const werte = tageswerte
+    .filter((t) => t && !t.geloescht && t.datum >= ab && t.datum <= heute && zahl(t.schritte) >= 1000 && zahl(t.distanz_km) > 0)
+    .map((t) => (zahl(t.distanz_km) * 1000) / zahl(t.schritte))
+    .filter((x) => x >= 0.4 && x <= 1.2);
+  const md = median(werte);
+  if (md != null) return { m: md, quelle: 'gemessen' };
+  const g = zahl(groesseCm);
+  return g ? { m: 0.415 * g / 100, quelle: 'groesse' } : null;
+}
+
+/** Kilometer für eine Schrittzahl bei Schrittlänge in m (null bei fehlenden Werten) */
+export function schritteInKm(schritte, laengeM) {
+  const s = zahl(schritte), l = zahl(laengeM);
+  return s == null || !l ? null : (s * l) / 1000;
+}
+
+/** Minuten als "2 h 10" / "45 min" */
+export function minutenText(min) {
+  const m = Math.round(zahl(min) ?? NaN);
+  if (!isFinite(m) || m < 0) return null;
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60), r = m % 60;
+  return r ? `${h} h ${r}` : `${h} h`;
+}
+
+/** Nächster Termin nach `jetztMin` (Minuten seit 0:00): {titel, start 'HH:MM', inMin} oder null */
+export function naechsterTermin(termine = [], jetztMin) {
+  const kand = (termine || []).filter((t) => t && !t.geloescht && t.start && zeitZuMin(t.start) != null && zeitZuMin(t.start) > jetztMin)
+    .sort((a, b) => zeitZuMin(a.start) - zeitZuMin(b.start));
+  const t = kand[0];
+  return t ? { titel: t.titel || 'Termin', start: String(t.start).slice(0, 5), inMin: zeitZuMin(t.start) - jetztMin } : null;
+}
+
+/** "HH:MM" lokal aus ISO-Zeitstempel oder "HH:MM[:SS]" */
+export function uhrzeitKurz(v) {
+  if (!v) return null;
+  const s = String(v);
+  if (s.includes('T')) {
+    const d = new Date(s);
+    if (isNaN(d)) return null;
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  }
+  return /^\d\d:\d\d/.test(s) ? s.slice(0, 5) : null;
+}
+
+const ART_NAMEN = { kraft: 'Kraft', gehen: 'Gehen', nordic_walking: 'Nordic Walking', rad_indoor: 'Rad', rad_outdoor: 'Rad', schwimmen: 'Schwimmen', aquagym: 'Aquagym', kurs: 'Kurs', yoga: 'Yoga', sauna: 'Sauna', sonstiges: 'Training' };
+
+/**
+ * Ist-Stand des heutigen Tages (nur vorhandene Werte). Reine Funktion, Zeit per `jetzt` (Date).
+ * Eingabe: { datum, jetzt, tag (tageswerte heute), gestern (tageswerte gestern), tageswerte (mind. letzte 7 Tage),
+ *   profil, ziele {kcal, schritte, makros:{protein}}, mahlzeiten, trainings, termine, saetzeProTraining {id: n Arbeitssätze},
+ *   wasserZiel? }
+ */
+export function tagesstand({ datum = isoDatum(), jetzt = new Date(), tag = {}, gestern = {}, tageswerte = [], profil = {}, ziele = {}, mahlzeiten = [], trainings = [], termine = [], saetzeProTraining = {} } = {}) {
+  const out = { uhrzeit: `${String(jetzt.getHours()).padStart(2, '0')}:${String(jetzt.getMinutes()).padStart(2, '0')}` };
+  const jetztMin = jetzt.getHours() * 60 + jetzt.getMinutes();
+  const mz = (mahlzeiten || []).filter((m) => m && !m.geloescht);
+  const tr = (trainings || []).filter((t) => t && !t.geloescht);
+  const tg = tag || {};
+  const sl = schrittlaenge(tageswerte, profil?.groesse_cm, datum);
+  const schritte = zahl(tg.schritte);
+  if (schritte != null || ziele.schritte) {
+    const ziel = zahl(ziele.schritte);
+    const fehlen = ziel != null ? Math.max(0, ziel - (schritte ?? 0)) : null;
+    out.schritte = { ist: schritte, ziel, fehlen, km: fehlen != null ? schritteInKm(fehlen, sl?.m) : null };
+  }
+  if (sl) out.schrittlaengeM = sl.m;
+  if (mz.length || zahl(ziele.kcal)) {
+    const s = summeMahlzeiten(mz);
+    const kz = zahl(ziele.kcal), pz = zahl(ziele.makros?.protein);
+    if (mz.length) {
+      out.kcal = { ist: Math.round(s.kcal), ziel: kz, uebrig: kz != null ? Math.round(kz - s.kcal) : null };
+      out.protein = { ist: Math.round(s.protein), ziel: pz, fehlen: pz != null ? Math.max(0, Math.round(pz - s.protein)) : null };
+    }
+  }
+  if (zahl(tg.aktive_kcal) != null) out.aktiveKcal = Math.round(zahl(tg.aktive_kcal));
+  const trMin = trainingsSumme(tr, jetzt);
+  if (tr.length) out.trainingsMin = trMin;
+  else if (zahl(tg.trainingsminuten) != null) out.trainingsMin = zahl(tg.trainingsminuten);
+  if (zahl(tg.wasser_ml) != null) out.wasserMl = Math.round(zahl(tg.wasser_ml));
+  out.erledigt = tr.slice().sort((a, b) => String(uhrzeitKurz(a.start) || '').localeCompare(String(uhrzeitKurz(b.start) || ''))).map((t) => {
+    const app = (t.quelle || 'app') === 'app';
+    const von = uhrzeitKurz(t.start);
+    const laeuft = app && t.art === 'kraft' && !t.ende && t.minuten == null && t.datum === datum;
+    const min = trainingMinuten(t, jetzt);
+    let bis = t.ende ? uhrzeitKurz(t.ende) : null;
+    if (!bis && von && min != null && !laeuft) { const e = zeitZuMin(von) + min; bis = `${String(Math.floor(e / 60) % 24).padStart(2, '0')}:${String(e % 60).padStart(2, '0')}`; }
+    return {
+      titel: t.titel || ART_NAMEN[t.art] || t.art || 'Training', von: app ? von : null, bis: app ? bis : null, min, laeuft,
+      saetze: saetzeProTraining?.[t.id] || null, health: t.quelle === 'apple-health',
+    };
+  });
+  out.gegessen = mz.slice().sort((a, b) => String(a.zeit || '').localeCompare(String(b.zeit || ''))).map((m) => ({
+    zeit: m.zeit ? String(m.zeit).slice(0, 5) : null, typ: m.typ || null, kcal: zahl(m.kcal), protein: zahl(m.protein),
+  }));
+  const nf = (k) => zahl(tg[k]) ?? zahl(gestern?.[k]);
+  const schlaf = zahl(tg.schlaf_min) ?? zahl(gestern?.schlaf_min);
+  const nacht = { schlafMin: schlaf, hrv: nf('hrv_ms'), ruhepuls: nf('ruhepuls') };
+  if (Object.values(nacht).some((v) => v != null)) out.nacht = nacht;
+  const nt = naechsterTermin(termine, jetztMin);
+  if (nt) out.naechster = nt;
+  return out;
+}
