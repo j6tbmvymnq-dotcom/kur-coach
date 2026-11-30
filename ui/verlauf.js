@@ -8,6 +8,7 @@ import { icon } from './icons.js';
 import { h, zf, zf1, pad2 } from './util.js';
 import { messungenProTag } from './daten.js';
 import { sheet } from './sheet.js';
+import { videoBlock } from './heute.js';
 import { chart, miniRingSvg, ringSvg, sternSvg, schoeneGrenzen, FARBEN } from './charts.js';
 
 // Zustand überlebt das automatische Neuzeichnen nach Datenänderungen
@@ -565,7 +566,7 @@ function detail(datum) {
   // Termine, Checkliste
   teile.push(sek('Termine und Checkliste',
     t.termine.length ? h('ul', { class: 'd-liste' }, [...t.termine].sort((a, b) => String(a.start || '').localeCompare(String(b.start || ''))).map((x) => h('li', null,
-      h('span', { class: 'muted' }, x.start ? x.start.slice(0, 5) : ''), h('span', { class: 'd-text' }, x.titel || 'Termin'), h('span', { class: 'muted d-wert' }, x.ort || '')))) : h('p', { class: 'muted' }, 'Keine Termine'),
+      h('span', { class: 'muted' }, x.start ? x.start.slice(0, 5) : ''), h('span', { class: 'd-text' }, x.titel || 'Termin', videoBlock(x)), h('span', { class: 'muted d-wert' }, x.ort || '')))) : h('p', { class: 'muted' }, 'Keine Termine'),
     zeile('Checkliste', t.checks ? `${t.checks} Punkte erledigt` : '–')));
 
   // Notiz, Stimmung

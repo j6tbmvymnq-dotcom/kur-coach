@@ -690,3 +690,9 @@ body.im-training .toast { bottom: calc(var(--sa-bottom) + 100px); }
 .ub-pf { stroke: var(--accent); }
 .ub-pfk { fill: var(--accent); stroke: var(--accent); }
 .ub-muskel { fill: var(--orange); stroke: var(--orange); }
+
+/* Termin mit Video (extra.video): Knopf "Video starten" */
+.termin-video { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; align-items: flex-start; }
+.termin-video-knopf { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 18px; border-radius: 12px; background: var(--accent); color: #fff; font-weight: 600; font-size: 16px; text-decoration: none; }
+.termin-video-knopf:active { opacity: .85; }
+.termin-video-info { color: var(--muted); font-size: 14px; }

@@ -161,6 +161,29 @@ const SPEC = {
   tageswerte: { datum: 't', schritte: 'z', aktive_kcal: 'z', ruhepuls: 'z', hrv_ms: 'z', schlaf_min: 'z', wasser_ml: 'z', stimmung_1_5: 'z', energie_1_5: 'z', hunger_1_5: 'z', alkohol: 'raw', notiz: 't' },
 };
 
+const VIDEO_HOSTS = ['youtube.com', 'www.youtube.com', 'm.youtube.com', 'youtu.be'];
+
+/** Prüft ein Termin-Video { url, titel?, kanal?, min? }. Nur https + YouTube-Host. -> { ok, video, fehler } */
+export function pruefeVideo(v) {
+  if (!istObj(v)) return { ok: false, video: null, fehler: 'kein Objekt' };
+  let u;
+  try { u = new URL(String(v.url ?? '').trim()); } catch { return { ok: false, video: null, fehler: 'URL nicht lesbar' }; }
+  if (u.protocol !== 'https:') return { ok: false, video: null, fehler: 'nur https erlaubt' };
+  if (!VIDEO_HOSTS.includes(u.hostname.toLowerCase())) return { ok: false, video: null, fehler: `Host „${u.hostname}“ nicht erlaubt` };
+  const video = { url: u.href };
+  const titel = txt(v.titel), kanal = txt(v.kanal), min = zahl(v.min);
+  if (titel) video.titel = titel;
+  if (kanal) video.kanal = kanal;
+  if (min != null && min > 0) video.min = Math.round(min);
+  return { ok: true, video, fehler: null };
+}
+
+/** Gültiges Video eines Termins (extra.video) oder null. */
+export function videoAusTermin(t) {
+  const r = pruefeVideo(t?.extra?.video);
+  return r.ok ? r.video : null;
+}
+
 export function normalisiere(daten) {
   const out = { mahlzeiten: [], messungen: [], trainings: [], termine: [], tageswerte: [], warnungen: [] };
   const d = istObj(daten) ? daten : {};
@@ -238,7 +261,13 @@ export function normalisiere(daten) {
 
   liste(d.termine).forEach((roh, i) => {
     const g = gemeinsam('termine', roh, i); if (!g) return;
-    const { row, extra } = baueZeile(roh, SPEC.termine);
+    const { row, extra } = baueZeile(roh, SPEC.termine, ['extra']);
+    if (istObj(roh.extra)) Object.assign(extra, roh.extra);
+    if (extra.video !== undefined) {
+      const pv = pruefeVideo(extra.video);
+      if (pv.ok) extra.video = pv.video;
+      else { delete extra.video; warn(`${g.label}: Video verworfen (${pv.fehler}).`); }
+    }
     if (row.start) row.start = zeitNorm(row.start) ?? row.start;
     if (row.ende) row.ende = zeitNorm(row.ende) ?? row.ende;
     row.id = idFinal('termine', roh, [g.datum, (zeitNorm(roh.start) || '').replace(':', ''), slug(roh.titel) || 'termin'].filter(Boolean).join('-'));
@@ -319,7 +348,13 @@ export function vorschauText(norm) {
 export async function uebernehmen(norm, db) {
   let n = 0;
   for (const tab of ['mahlzeiten', 'messungen', 'trainings', 'termine']) {
-    for (const row of norm[tab] || []) { await db.put(tab, row); n++; }
+    for (const row of norm[tab] || []) {
+      // Termin mit extra (z. B. video): bestehendes extra der gleichen id erhalten und mergen
+      if (tab === 'termine' && row.extra && typeof db.get === 'function') {
+        try { const alt = await db.get('termine', row.id); if (alt?.extra) row.extra = { ...alt.extra, ...row.extra }; } catch { /* ohne Merge weiter */ }
+      }
+      await db.put(tab, row); n++;
+    }
   }
   for (const row of norm.tageswerte || []) {
     const { datum, ...felder } = row;
@@ -423,7 +458,7 @@ export function kurkontext(s = {}) {
   // Termine mit id in eckigen Klammern -> der Projekt-Chat kann sie per id ersetzen oder löschen
   const planZeile = (liste) => {
     const p = Array.isArray(liste) ? liste.filter(x => x && (x.start || x.titel)) : [];
-    return p.length ? p.map(x => `${fehlt(x.start) ? '–' : String(x.start).slice(0, 5)} ${txtOderStrich(x.titel)}${x.id ? ` [${x.id}]` : ''}`).join(' | ') : '–';
+    return p.length ? p.map(x => `${fehlt(x.start) ? '–' : String(x.start).slice(0, 5)} ${txtOderStrich(x.titel)}${x.id ? ` [${x.id}]` : ''}${x.video ? (x.video.min ? ` [Video ${ganz(x.video.min)} min]` : ' [Video]') : ''}`).join(' | ') : '–';
   };
   zeilen.push(`plan_heute: ${planZeile(s.plan)}`);
   if (s.planMorgen !== undefined) zeilen.push(`plan_morgen: ${planZeile(s.planMorgen)}`);

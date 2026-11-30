@@ -1,7 +1,7 @@
 // Gemeinsame Datenladung für Heute, Checkliste und Tagesstart
 import * as db from '../db.js';
 import * as calc from '../calc.js';
-import { kurkontext } from '../kurlog.js';
+import { kurkontext, videoAusTermin } from '../kurlog.js';
 import * as gym from '../gym.js';
 import * as st from '../statistik.js';
 import { kurabschlussText } from '../nachkur.js';
@@ -217,8 +217,8 @@ export async function baueKurkontext() {
       gewichtVon: reihe[0]?.gewicht ?? null, gewichtBis: reihe.at(-1)?.gewicht ?? null,
       kfaVon: mitKfa[0]?.kfa ?? null, kfaBis: mitKfa.at(-1)?.kfa ?? null,
     },
-    plan: d.termine.map((t) => ({ id: t.id, start: t.start, titel: t.titel })),
-    planMorgen: tmM.sort((a, b) => (a.start || '').localeCompare(b.start || '')).map((t) => ({ id: t.id, start: t.start, titel: t.titel })),
+    plan: d.termine.map((t) => ({ id: t.id, start: t.start, titel: t.titel, video: videoAusTermin(t) })),
+    planMorgen: tmM.sort((a, b) => (a.start || '').localeCompare(b.start || '')).map((t) => ({ id: t.id, start: t.start, titel: t.titel, video: videoAusTermin(t) })),
     readiness: readinessKurz(d.readiness),
     umfaenge: umf,
     woche: await ladeWochenbericht(d),

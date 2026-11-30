@@ -1,4 +1,4 @@
-import { parseKurlog, normalisiere, vorschauText, uebernehmen, kurkontext } from '../kurlog.js';
+import { parseKurlog, normalisiere, vorschauText, uebernehmen, kurkontext, pruefeVideo, videoAusTermin } from '../kurlog.js';
 
 const BEISPIEL_JSON = `{
   "version": 1,
@@ -194,5 +194,22 @@ export default function (t) {
     await uebernehmen({ tageswerte: [{ datum: '2026-11-29', schritte: 100, extra: { quelle_x: 1 } }] }, db2);
     t.gleich(spei2.tageswerte['2026-11-29'].extra, { muskelkater: 'leicht', quelle_x: 1 }, 'uebernehmen: tageswerte.extra gemergt statt ersetzt');
   });
+
+  t.gruppe('Termin-Video');
+  const V = { url: 'https://www.youtube.com/watch?v=abc', titel: 'Yoga', kanal: 'K', min: 25 };
+  const nv = normalisiere({ termine: [{ datum: '2026-12-01', start: '07:00', titel: 'Yoga', video: V }] });
+  t.gleich(nv.termine[0].extra.video.min, 25, 'video landet in extra.video');
+  t.gleich(nv.warnungen.length, 0, 'gültiges Video ohne Warnung');
+  const ne = normalisiere({ termine: [{ datum: '2026-12-01', start: '07:00', titel: 'Yoga', extra: { x: 1, video: V } }] });
+  t.wahr(ne.termine[0].extra.x === 1 && ne.termine[0].extra.video.titel === 'Yoga' && !ne.termine[0].extra.extra, 'extra.video direkt akzeptiert, extra gemergt');
+  const nb = normalisiere({ termine: [{ datum: '2026-12-01', titel: 'X', video: { url: 'http://youtube.com/watch?v=1' } }, { datum: '2026-12-01', titel: 'Y', video: { url: 'https://evil.com/watch?v=1' } }] });
+  t.wahr(nb.termine.every(x => !x.extra?.video) && nb.warnungen.length === 2, 'http/fremder Host: verworfen mit Warnung');
+  t.wahr(pruefeVideo({ url: 'https://youtu.be/abc' }).ok && pruefeVideo({ url: 'https://m.youtube.com/watch?v=1' }).ok, 'youtu.be und m.youtube.com erlaubt');
+  t.wahr(!pruefeVideo({ url: 'https://youtube.com.evil.com/x' }).ok && !pruefeVideo(null).ok && !pruefeVideo({ url: 'javascript:alert(1)' }).ok, 'Look-alike, null, javascript: abgelehnt');
+  t.gleich(videoAusTermin({ extra: { video: V } })?.min, 25, 'videoAusTermin liest extra.video');
+  t.gleich(videoAusTermin({ extra: { video: { url: 'http://x' } } }), null, 'videoAusTermin: ungültig -> null');
+  const kv = kurkontext({ tag: 1, kurTage: 21, datum: '2026-12-01', profil: {}, ziele: {}, plan: [{ id: 'a', start: '07:00', titel: 'Yoga', video: V }, { id: 'b', start: '08:00', titel: 'Frühstück' }], planMorgen: [{ start: '07:00', titel: 'Y2', video: { url: 'https://youtu.be/a' } }] });
+  t.wahr(kv.includes('plan_heute: 07:00 Yoga [a] [Video 25 min] | 08:00 Frühstück [b]'), 'kurkontext: Video-Marker nur beim Termin mit Video');
+  t.wahr(kv.includes('plan_morgen: 07:00 Y2 [Video]'), 'kurkontext: Video ohne Minuten');
 
 }

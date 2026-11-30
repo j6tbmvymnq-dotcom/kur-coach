@@ -7,6 +7,7 @@ import * as db from '../db.js';
 import { schritteSheet, wiegenSheet, kurlogSheet, tagesstartKopieren, mahlzeitSheet, checkinSheet, sheet, fuss, feld, zahlInput } from './sheet.js';
 import * as freizeit from './freizeit.js';
 import { nachKurKarte } from './nachkur.js';
+import { videoAusTermin } from '../kurlog.js';
 
 /** Ring; mit onclick wird der ganze Ring eine Tipp-Fläche */
 function ring({ wert, ziel, farbe, label, gross, klein, onclick }) {
@@ -32,6 +33,16 @@ function kopfText(k, profil) {
   return `Tag ${k.tag}/${k.von}`;
 }
 
+/** Video-Knopf + Infozeile für Termine mit extra.video; null ohne gültiges Video */
+export function videoBlock(t) {
+  const v = videoAusTermin(t);
+  if (!v) return null;
+  const info = [v.titel, v.kanal, v.min ? `${v.min} min` : null].filter(Boolean).join(' · ');
+  const a = h('a', { class: 'termin-video-knopf', href: v.url, target: '_blank', rel: 'noopener' }, 'Video starten');
+  a.insertAdjacentHTML('afterbegin', icon('play', 20));
+  return h('div', { class: 'termin-video' }, a, info ? h('small', { class: 'termin-video-info' }, info) : null);
+}
+
 function zeitleiste(d, starts) {
   const jetzt = new Date();
   const nowMin = jetzt.getHours() * 60 + jetzt.getMinutes();
@@ -39,7 +50,7 @@ function zeitleiste(d, starts) {
   for (const t of d.termine) {
     // geplantes Training grün, Therapie/Arzt/Kurs grau
     const art = t.kategorie === 'training' || t.kategorie === 'bewegung' ? 'training' : 'termin';
-    eintraege.push({ min: calc.zeitZuMin(t.start), art, titel: t.titel, sub: [t.ende ? `bis ${t.ende.slice(0, 5)}` : null, t.ort].filter(Boolean).join(' · '), zeit: t.start?.slice(0, 5) });
+    eintraege.push({ min: calc.zeitZuMin(t.start), art, titel: t.titel, sub: [t.ende ? `bis ${t.ende.slice(0, 5)}` : null, t.ort].filter(Boolean).join(' · '), zeit: t.start?.slice(0, 5), video: videoBlock(t) });
   }
   for (const t of d.trainings) {
     let min = null, zeit = null;
@@ -57,7 +68,7 @@ function zeitleiste(d, starts) {
   if (!eintraege.length) return h('p', { class: 'leer' }, 'Heute ist noch nichts eingetragen.');
   return h('ul', { class: 'zeit' }, eintraege.map((e) => {
     const inh = [h('span', { class: 'zeit-uhr' }, e.zeit || ''), h('span', { class: 'zeit-punkt' }),
-      h('span', { class: 'zeit-text' }, h('strong', null, e.titel), e.sub ? h('small', null, e.sub) : null)];
+      h('span', { class: 'zeit-text' }, h('strong', null, e.titel), e.sub ? h('small', null, e.sub) : null, e.video || null)];
     const vorbei = e.min != null && e.min < nowMin && e.art !== 'slot';
     return h('li', { class: `zeit-eintrag ${e.art}` + (vorbei ? ' vorbei' : '') },
       e.href ? h('a', { href: e.href, class: 'zeit-zeile' }, inh) : h('div', { class: 'zeit-zeile' }, inh));
@@ -108,7 +119,7 @@ function naechsterTerminZeile(d, starts) {
     const t = kommend.t;
     const sub = [t.ende ? `bis ${t.ende.slice(0, 5)}` : null, t.ort].filter(Boolean).join(' · ');
     return h('div', { class: 'karte naechster' }, h('span', { class: 'naechster-uhr' }, t.start.slice(0, 5)),
-      h('span', { class: 'naechster-text' }, h('small', { class: 'muted' }, 'Nächster Termin'), h('strong', null, t.titel || 'Termin'), sub ? h('small', { class: 'muted' }, sub) : null));
+      h('span', { class: 'naechster-text' }, h('small', { class: 'muted' }, 'Nächster Termin'), h('strong', null, t.titel || 'Termin'), sub ? h('small', { class: 'muted' }, sub) : null, videoBlock(t)));
   }
   const slot = calc.SLOTS.find((s) => starts[s] > nowMin);
   if (!slot) return null;
@@ -132,7 +143,7 @@ async function morgenKarte(d) {
     const sub = [t.ende ? `bis ${t.ende.slice(0, 5)}` : null, t.ort].filter(Boolean).join(' · ');
     return h('li', { class: `zeit-eintrag ${art}` }, h('div', { class: 'zeit-zeile' },
       h('span', { class: 'zeit-uhr' }, t.start?.slice(0, 5) || ''), h('span', { class: 'zeit-punkt' }),
-      h('span', { class: 'zeit-text' }, h('strong', null, t.titel || 'Termin'), sub ? h('small', null, sub) : null)));
+      h('span', { class: 'zeit-text' }, h('strong', null, t.titel || 'Termin'), sub ? h('small', null, sub) : null, videoBlock(t))));
   }));
   return h('div', { class: 'karte' }, h('h2', { class: 'klein-titel' }, titel), inhalt);
 }
