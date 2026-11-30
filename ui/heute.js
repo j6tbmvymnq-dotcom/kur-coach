@@ -206,7 +206,7 @@ export async function render(el) {
     h('div', { class: 'bruecke' },
       h('span', { class: 'muted klein-text' }, 'Claude-Brücke'),
       h('div', { class: 'aktionen-zeile' },
-        h('button', { type: 'button', class: 'btn klein', onclick: () => tagesstartKopieren() }, h('span', { html: icon('copy', 18) }), ' Tagesstart'),
+        h('button', { type: 'button', class: 'btn klein', onclick: () => tagesstartKopieren() }, h('span', { html: icon('copy', 18) }), ' ' + calc.kontextName()),
         h('button', { type: 'button', class: 'btn klein', onclick: () => kurlogSheet() }, h('span', { html: icon('upload', 18) }), ' KURLOG'))));
 
   const rechts = h('div', { class: 'spalte' });

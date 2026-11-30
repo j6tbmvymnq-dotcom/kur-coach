@@ -802,3 +802,9 @@ export function tagesstand({ datum = isoDatum(), jetzt = new Date(), tag = {}, g
   if (nt) out.naechster = nt;
   return out;
 }
+
+/** Name des KURKONTEXT-Exports je Tageszeit (nur Wording für den Nutzer) */
+export function kontextName(d = new Date()) {
+  const h = d.getHours();
+  return h < 11 ? 'Tagesstart' : h < 20 ? 'Zwischenstand' : 'Tagesbilanz';
+}

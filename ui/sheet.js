@@ -386,9 +386,9 @@ export async function checkinSheet() {
 // ---------------------------------------------------------------- Tagesstart
 export async function tagesstartKopieren() {
   let text;
-  try { text = await baueKurkontext(); } catch (e) { toast('Tagesstart nicht möglich: ' + fehlerText(e)); return; }
-  if (await kopiere(text)) { toast('Tagesstart kopiert – im Claude-Chat einfügen'); return; }
-  sheet('Tagesstart manuell kopieren', (body) => {
+  try { text = await baueKurkontext(); } catch (e) { toast(calc.kontextName() + ' nicht möglich: ' + fehlerText(e)); return; }
+  if (await kopiere(text)) { toast(calc.kontextName() + ' kopiert – im Claude-Chat einfügen'); return; }
+  sheet(calc.kontextName() + ' manuell kopieren', (body) => {
     const ta = h('textarea', { rows: '12', readonly: true, class: 'kurlog-ta', value: text });
     body.append(h('p', { class: 'sheet-text' }, 'Automatisches Kopieren wurde vom Browser blockiert. Text markieren und kopieren:'), ta);
     setTimeout(() => { ta.focus(); ta.select(); }, 80);

@@ -7,7 +7,7 @@ import { ladeTag, punkteFuerSlot } from './daten.js';
 import { wiegenSheet, kurlogSheet, tagesstartKopieren } from './sheet.js';
 
 const AKTIONEN = {
-  tagesstart: ['Tagesstart kopieren', 'copy', () => tagesstartKopieren()],
+  get tagesstart() { return [calc.kontextName() + ' kopieren', 'copy', () => tagesstartKopieren()]; },
   werte_eintragen: ['Wiegen eintragen', 'scale', () => wiegenSheet()],
   kurlog_import: ['KURLOG einfügen', 'upload', () => kurlogSheet()],
 };
