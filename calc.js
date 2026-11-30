@@ -808,3 +808,11 @@ export function kontextName(d = new Date()) {
   const h = d.getHours();
   return h < 11 ? 'Tagesstart' : h < 20 ? 'Zwischenstand' : 'Tagesbilanz';
 }
+
+/** Adventskalender der Freundin (1.–24.12.): Morgenpunkt mit Türchen-Nummer, sonst null */
+export function adventPunkt(datum) {
+  const m = /^\d{4}-12-(\d{2})$/.exec(String(datum || ''));
+  const n = m ? Number(m[1]) : 0;
+  if (n < 1 || n > 24) return null;
+  return { id: 'adventskalender', text: `Adventskalender: Türchen ${n} öffnen und ihr schreiben, was drin war – danke sagen` };
+}

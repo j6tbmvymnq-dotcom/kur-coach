@@ -91,6 +91,8 @@ export async function punkteFuerSlot(slot, d) {
   };
   const punkte = basis.filter((p) => calc.bedingungErfuellt(p.wenn, ctx))
     .map((p) => ({ ...p, text: ersetzePlatzhalter(p.text, d.messung) }));
+  const advent = slot === 'morgen' ? calc.adventPunkt(d.datum) : null;
+  if (advent && !punkte.some((p) => p.id === advent.id)) punkte.splice(Math.min(1, punkte.length), 0, advent);
   return [...punkte, ...calc.terminPunkte(d.termine, new Date(), 3)];
 }
 

@@ -8,6 +8,11 @@ const dt = (j, m, t, h = 0, min = 0) => new Date(j, m - 1, t, h, min);
 
 export default function (t) {
   {
+    t.wahr(C.adventPunkt('2026-11-30') === null && C.adventPunkt('2026-12-25') === null, 'Advent: außerhalb 1.-24.12. kein Punkt');
+    t.gleich(C.adventPunkt('2026-12-01').id, 'adventskalender', 'Advent: id');
+    t.wahr(C.adventPunkt('2026-12-07').text.includes('Türchen 7 ') && C.adventPunkt('2026-12-24').text.includes('Türchen 24 '), 'Advent: Türchen-Nummer');
+  }
+  {
     const g = C.gesamtumsatz({ bmr: 1700, aktiveKcal: 6400, schritte: 0, gewicht: 74 });
     t.wahr(g.quelle === 'schaetzung' && g.wert < 3000, 'unplausible aktive kcal (6400) ignoriert');
   }
@@ -420,3 +425,4 @@ export default function (t) {
   }
 
 }
+
