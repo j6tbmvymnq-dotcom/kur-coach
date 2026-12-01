@@ -1,5 +1,6 @@
 // Screen "Heute": Ringe, nächster Termin, Zeitleiste, Schnellaktionen
 import * as calc from '../calc.js';
+import * as gym from '../gym.js';
 import { icon } from './icons.js';
 import { ki } from '../plattform.js';
 import { h, zf, minZuHhmm, hhmm, toast, fehlerText } from './util.js';
@@ -146,7 +147,16 @@ async function morgenKarte(d) {
       h('span', { class: 'zeit-uhr' }, t.start?.slice(0, 5) || ''), h('span', { class: 'zeit-punkt' }),
       h('span', { class: 'zeit-text' }, h('strong', null, t.titel || 'Termin'), sub ? h('small', null, sub) : null, videoBlock(t))));
   }));
-  return h('div', { class: 'karte' }, h('h2', { class: 'klein-titel' }, titel), inhalt);
+  // Krafttag laut Plan: tatsächlich folgt das nächste Training der Rotation (auch wenn heute eines vorgezogen wurde)
+  let rot = null;
+  try {
+    if (termine.some((t) => t.kategorie === 'training')) {
+      const k = await gym.ladeUebungen(db);
+      const key = gym.naechsteVorlageKey(Object.keys(k.vorlagen), await gym.rotationsTrainings(db), morgen);
+      if (key) rot = h('p', { class: 'muted klein-text' }, `Nächstes Krafttraining nach Rotation: ${k.vorlagen[key].name}`);
+    }
+  } catch { rot = null; }
+  return h('div', { class: 'karte' }, h('h2', { class: 'klein-titel' }, titel), inhalt, rot);
 }
 
 /** Hauptknopf: nächste Vorlage direkt starten, laufendes Training fortsetzen */

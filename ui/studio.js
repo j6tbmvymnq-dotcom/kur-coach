@@ -93,8 +93,7 @@ async function zeigeStart(S) {
 
   // Nächste Vorlage = die nach der zuletzt trainierten (Rotation)
   const keys = Object.keys(S.vorlagen);
-  const zuletzt = letzte.find((t) => keys.includes(t.vorlage))?.vorlage;
-  const naechste = zuletzt ? keys[(keys.indexOf(zuletzt) + 1) % keys.length] : keys[0];
+  const naechste = gym.naechsteVorlageKey(keys, await gym.rotationsTrainings(d), calc.isoDatum());
   const vorlagenKnoepfe = keys.map((key) => {
     const v = S.vorlagen[key];
     return h('button', { type: 'button', class: key === naechste ? 'btn primaer gross' : 'btn gross', onclick: () => start(key) },

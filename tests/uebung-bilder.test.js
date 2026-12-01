@@ -1,4 +1,4 @@
-import { uebungBild, hatBild, bildIds, bildMarkup, bildDefinition, berechne, muskelPunkte, VB, LEN } from '../ui/uebung-bilder.js';
+import { uebungBild, hatBild, bildIds, zusatzIds, bildMarkup, bildDefinition, berechne, muskelPunkte, VB, LEN } from '../ui/uebung-bilder.js';
 
 async function ladeKatalog() {
   const url = new URL('../data/uebungen.json', import.meta.url);
@@ -29,7 +29,7 @@ export default async function (t) {
   }
 
   t.gruppe('Übungsbilder: Geometrie');
-  for (const id of bildIds()) {
+  for (const id of [...bildIds(), ...zusatzIds()]) {
     const def = bildDefinition(id);
     const c = berechne(def);
     const posen = [['s', c.s], ['e', c.e]].filter(([, b]) => b);

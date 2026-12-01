@@ -21,6 +21,11 @@ export async function zeigeSession(S, training) {
   let idx = 0;
   const extra = {};              // uebung_id -> zusätzliche Arbeitssätze
   const drafts = {};             // `${uebung_id}|${typ}|${nr}` -> {gewicht, wdh, rir}
+  // Entwürfe (nur vom Nutzer geänderte Felder) überleben Neuladen/Hintergrund (iOS verwirft die Seite)
+  const entwurfKey = `kc_entwurf_${training.id}`;
+  const gespeicherteEntwuerfe = gym.entwurfLesen(entwurfKey);
+  const entwurfSichern = () => gym.entwurfSchreiben(entwurfKey, drafts);
+  const entwurfWeg = () => gym.entwurfLoeschen(entwurfKey);
   let aktivKey = null;
   const warmOffen = {};          // uebung_id -> erledigte Aufwärmsätze aufgeklappt
   let aufgewaermt = !!training.extra?.aufgewaermt;
@@ -62,6 +67,7 @@ export async function zeigeSession(S, training) {
       });
       saetze.push(s);
       delete drafts[`${u.id}|${row.typ}|${row.nr}`];
+      entwurfSichern();
       aktivKey = null;
       if (pause) startPause(pause);
       zeichne();
@@ -81,7 +87,7 @@ export async function zeigeSession(S, training) {
     const abbrechen = () => {
       const p = gym.zeitPhase(start, dauer, Date.now());
       ende();
-      if (p.gehalten > 0) { dr.wdh = p.gehalten; zeichne(); }
+      if (p.gehalten > 0) { dr.wdh = p.gehalten; (dr.geaendert ||= {}).wdh = true; entwurfSichern(); zeichne(); }
     };
     const overlay = h('div', { class: 'countdown-overlay', role: 'dialog', 'aria-label': 'Countdown' },
       titel, zeit, h('button', { type: 'button', class: 'btn', onclick: abbrechen }, 'Abbrechen'));
@@ -231,6 +237,7 @@ export async function zeigeSession(S, training) {
     if (!alle.length) {
       if (!(await bestaetigen('Training verwerfen', 'Es wurden keine Sätze erfasst. Das Training wird gelöscht.', 'Verwerfen'))) return;
       await db.remove('trainings', training.id);
+      entwurfWeg();
       stoppe(); wakeLockAus(); trainingsModus(false); S.zumStart();
       return;
     }
@@ -238,6 +245,7 @@ export async function zeigeSession(S, training) {
     if (!(await bestaetigen('Training beenden', text, 'Beenden'))) return;
     try {
       await gym.beendeTraining(db, training);
+      entwurfWeg();
       stoppe(); wakeLockAus(); trainingsModus(false);
       S.zumEnde(training);
     } catch (e) { toast('Beenden fehlgeschlagen: ' + fehlerText(e)); }
@@ -279,13 +287,14 @@ export async function zeigeSession(S, training) {
     const { u } = d;
     const cardio = gym.istCardio(u), ohne = gym.ohneGewicht(u);
     const key = `${u.id}|${row.typ}|${row.nr}`;
-    const dr = drafts[key] || (drafts[key] = { gewicht: row.gewicht, wdh: row.wdh, rir: null });
+    const dr = drafts[key] || (drafts[key] = gym.entwurfAnwenden({ gewicht: row.gewicht, wdh: row.wdh, rir: null }, gespeicherteEntwuerfe[key]));
     const schritt = u.schrittweite_kg || 2.5;
     const wSchritt = u.einheit === 's' ? 5 : 1;
     const aend = (feldName, st, min) => (x, roh) => {
-      if (roh) { dr[feldName] = calc.zahl(x); return dr[feldName]; }
+      if (roh) { dr[feldName] = calc.zahl(x); (dr.geaendert ||= {})[feldName] = true; entwurfSichern(); return dr[feldName]; }
       const alt = calc.zahl(dr[feldName]) ?? (feldName === 'gewicht' ? (d.v.gewicht ?? 0) : 0);
       dr[feldName] = Math.max(min, calc.runde(alt + x * st, 2));
+      (dr.geaendert ||= {})[feldName] = true; entwurfSichern();
       return dr[feldName];
     };
     const rir = h('div', { class: 'rir', role: 'radiogroup', 'aria-label': 'RIR (optional)' }, h('span', { class: 'feld-label', 'aria-hidden': 'true' }, 'RIR'),
@@ -293,6 +302,7 @@ export async function zeigeSession(S, training) {
         type: 'button', role: 'radio', 'aria-checked': String(dr.rir === n), class: 'rir-btn' + (dr.rir === n ? ' aktiv' : ''),
         onclick: (e) => {
           dr.rir = dr.rir === n ? null : n;
+          (dr.geaendert ||= {}).rir = true; entwurfSichern();
           e.currentTarget.parentNode.querySelectorAll('.rir-btn').forEach((b, i) => { b.classList.toggle('aktiv', dr.rir === i); b.setAttribute('aria-checked', String(dr.rir === i)); });
         },
       }, String(n)))));

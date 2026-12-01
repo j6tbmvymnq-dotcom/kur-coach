@@ -251,9 +251,7 @@ export async function naechsteVorlage() {
   const k = await gym.ladeUebungen(db);
   const keys = Object.keys(k.vorlagen);
   if (!keys.length) return { laufend: false, key: null, name: null, vorlagen: k.vorlagen };
-  const letzte = await gym.letzteKrafteinheiten(db, 5);
-  const zuletzt = letzte.find((t) => keys.includes(t.vorlage))?.vorlage;
-  const key = zuletzt ? keys[(keys.indexOf(zuletzt) + 1) % keys.length] : keys[0];
+  const key = gym.naechsteVorlageKey(keys, await gym.rotationsTrainings(db), calc.isoDatum());
   return { laufend: false, key, name: k.vorlagen[key].name, vorlagen: k.vorlagen };
 }
 

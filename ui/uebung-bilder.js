@@ -580,8 +580,57 @@ const HAENGT = LEN.oa + LEN.ua - 0.1;
   };
 }
 
+// ---------- Zusatzbilder (Namenserkennung für eigene Übungen, nicht im Katalog) ----------
+const X = {};
+
+// Z1 Handstand-Liegestütz (Bauch zur Wand, Seitenansicht): Start = Arme gestreckt, Ende = Kopf zum Boden
+{
+  const WX = 117, HY = 134.5, ARM = LEN.oa + LEN.ua - 0.1, R = 98;
+  const pose = (sx, sy, bw) => {
+    const hip = plus([sx, sy], R + 180, LEN.rumpf);
+    return { h: hip, r: R, k: 96, hand: [sx, HY], av: -1, bein: [bw, bw], fa: bw - 10 };
+  };
+  const s0 = [100, HY - ARM], s1 = [102, 115];
+  X['handstand-liegestuetz'] = {
+    text: 'Kopfüber mit dem Bauch zur Wand, Hände am Boden: Kopf kontrolliert zum Boden senken und wieder hochdrücken.',
+    start: pose(s0[0], s0[1], -80), ende: pose(s1[0], s1[1], -83),
+    kontakte: [['s', 'hand', [s0[0], HY]], ['e', 'hand', [s1[0], HY]]],
+    geraet: () => Lg([WX, 20], [WX, F], 3) + Lg([WX + 6, 30], [WX + 6, 36], 1.5) + Lg([WX + 6, 58], [WX + 6, 64], 1.5) + Lg([WX + 6, 86], [WX + 6, 92], 1.5) + Lg([WX + 6, 114], [WX + 6, 120], 1.5) + Bo(),
+    pfeil: () => [[[78, 100], [78, 124], 0]],
+  };
+}
+
+// Z2 Liegestütz (Seitenansicht, Blick nach links)
+{
+  const A = [150, 131], HY = 134.5, ARM = LEN.oa + LEN.ua - 0.1, GES = LEN.rumpf + LEN.ol + LEN.ul;
+  const th0 = Math.asin((A[1] - (HY - ARM)) / GES) / RAD, SX = A[0] - GES * Math.cos(th0 * RAD);
+  const pose = (theta) => {
+    const th = theta * RAD, hip = [A[0] - (LEN.ol + LEN.ul) * Math.cos(th), A[1] - (LEN.ol + LEN.ul) * Math.sin(th)];
+    const sch = [hip[0] - LEN.rumpf * Math.cos(th), hip[1] - LEN.rumpf * Math.sin(th)];
+    return { sch, p: { h: hip, r: theta + 180, k: theta + 183, hand: [SX, HY], av: 1, kv: -1, bein: [theta, theta], fa: 45 } };
+  };
+  const up = pose(th0), dn = pose(13);
+  X['liegestuetz'] = {
+    text: 'Hände unter den Schultern, Körper bildet eine Linie, Brust zum Boden senken und wieder wegdrücken.',
+    start: up.p, ende: dn.p,
+    kontakte: [['s', 'hand', [SX, HY]], ['e', 'hand', [SX, HY]]],
+    boden: ['fuss'],
+    geraet: () => Bo(),
+    pfeil: () => [[[up.sch[0] - 22, up.sch[1] - 2], [dn.sch[0] - 22, dn.sch[1] + 4], 0]],
+  };
+}
+
+// Namenserkennung: Übung ohne eigenes Bild -> passendes Zusatzbild vor dem Kategorie-Rückfall
+const NAME_BILD = [[/hand\s*stand|hspu|pike/i, 'handstand-liegestuetz'], [/liege\s*st(ü|ue|u)tz|push[\s-]*up|pushup/i, 'liegestuetz']];
+function namensBild(u) {
+  const n = String(u.name || '') + ' ' + String(u.id || '');
+  const t = NAME_BILD.find(([re]) => re.test(n));
+  return t ? X[t[1]] : null;
+}
+
 const NAMEN = Object.keys(D);
 for (const id of NAMEN) D[id].id = id;
+for (const id of Object.keys(X)) X[id].id = id;
 
 // Kategorie -> Beispiel-Definition (Rückfall für eigene Übungen)
 const KAT_FALLBACK = { beine: 'beinpresse', brust: 'brustpresse-maschine', schulter: 'seitheben-kh', ruecken: 'latzug', arme: 'bizeps-kabel', rumpf: 'plank', cardio: 'ergometer' };
@@ -671,13 +720,15 @@ export function bildSvg(def, name, muskeln) {
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 
 // ---------- Öffentliche API ----------
-export const bildDefinition = (id) => D[id] || null;
+export const bildDefinition = (id) => D[id] || X[id] || null;
+export const zusatzIds = () => Object.keys(X);
 export const bildIds = () => NAMEN.slice();
 export const hatBild = (id) => !!D[id];
 
 export function bildMarkup(uebung) {
   if (!uebung) return null;
   let def = D[uebung.id], generisch = false;
+  if (!def) def = namensBild(uebung);
   if (!def) { const fb = KAT_FALLBACK[uebung.kategorie]; def = fb && D[fb]; generisch = true; }
   if (!def) return null;
   const name = uebung.name || uebung.id || 'Übung';

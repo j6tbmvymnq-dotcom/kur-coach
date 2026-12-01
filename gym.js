@@ -665,3 +665,87 @@ export function sicherheitsZeile(notiz) {
   if (!z) return null;
   return z.length > 70 ? z.slice(0, 69).replace(/\s+\S*$/, '') + '…' : z;
 }
+
+// ---------------------------------------------------------------- Satz-Entwürfe (ungespeicherte Eingaben überleben Neuladen)
+const ENTWURF_MAX_ALTER_MS = 3 * 24 * 3600 * 1000;
+const lager = () => { try { return globalThis.localStorage || null; } catch { return null; } };
+
+/** Reduziert die Entwürfe auf vom Nutzer geänderte Felder: { key: { gewicht?, wdh?, rir? } } */
+export function entwurfKompakt(drafts = {}) {
+  const out = {};
+  for (const [k, dr] of Object.entries(drafts || {})) {
+    const g = dr?.geaendert;
+    if (!g) continue;
+    const e = {};
+    for (const f of ['gewicht', 'wdh', 'rir']) if (g[f]) e[f] = dr[f] ?? null;
+    if (Object.keys(e).length) out[k] = e;
+  }
+  return out;
+}
+
+/** Legt gespeicherte Eingaben vorrangig über den Vorschlag (Grundwerte) */
+export function entwurfAnwenden(basis, gespeichert) {
+  const dr = { ...basis };
+  if (!gespeichert) return dr;
+  dr.geaendert = {};
+  for (const f of ['gewicht', 'wdh', 'rir']) {
+    if (Object.prototype.hasOwnProperty.call(gespeichert, f)) { dr[f] = gespeichert[f]; dr.geaendert[f] = true; }
+  }
+  return dr;
+}
+
+export function entwurfSchreiben(key, drafts, st = lager(), jetzt = Date.now()) {
+  try {
+    if (!st) return;
+    const k = entwurfKompakt(drafts);
+    if (Object.keys(k).length) st.setItem(key, JSON.stringify({ t: jetzt, d: k }));
+    else st.removeItem(key);
+  } catch { /* Speicher voll/gesperrt: egal */ }
+}
+
+export function entwurfLesen(key, st = lager(), jetzt = Date.now()) {
+  try {
+    if (!st) return {};
+    const o = JSON.parse(st.getItem(key) || 'null');
+    if (!o || typeof o.d !== 'object' || jetzt - (o.t || 0) > ENTWURF_MAX_ALTER_MS) return {};
+    return o.d || {};
+  } catch { return {}; }
+}
+
+export function entwurfLoeschen(key, st = lager()) { try { st?.removeItem(key); } catch { /* egal */ } }
+
+// ---------------------------------------------------------------- Rotation (nächste Vorlage nach dem zuletzt absolvierten Training)
+const vorlagenGruppe = (key) => (String(key).startsWith('ok') ? 'ok' : String(key).startsWith('uk') ? 'uk' : null);
+
+/**
+ * Nächste Vorlage der Rotation. Richtet sich nach dem tatsächlich zuletzt absolvierten Training, nicht nach dem Datum:
+ * Wurde ein Training vorgezogen, folgt danach das nächste in der Reihenfolge (keine Wiederholung).
+ * trainings: [{ vorlage, start?, datum, absolviert }] (absolviert = beendet oder mind. ein Arbeitssatz erfasst).
+ * Schutz: Gleiche Muskelgruppe (ok/uk) wie das letzte Training, das höchstens 1 Tag zurückliegt, wird übersprungen.
+ */
+export function naechsteVorlageKey(keys = [], trainings = [], heute = calc.isoDatum()) {
+  if (!keys.length) return null;
+  const letzte = (trainings || []).filter((t) => t && t.absolviert && keys.includes(t.vorlage))
+    .sort((a, b) => trainingZeit(b) - trainingZeit(a))[0];
+  if (!letzte) return keys[0];
+  const i = keys.indexOf(letzte.vorlage);
+  const tageher = Math.round((Date.parse(heute + 'T12:00:00Z') - Date.parse(String(letzte.datum || heute) + 'T12:00:00Z')) / 86400000);
+  const g = vorlagenGruppe(letzte.vorlage);
+  for (let n = 1; n <= keys.length; n++) {
+    const k = keys[(i + n) % keys.length];
+    if (n === keys.length) return keys[(i + 1) % keys.length]; // alles gleiche Gruppe: normale Rotation
+    if (g && tageher <= 1 && vorlagenGruppe(k) === g) continue;
+    return k;
+  }
+  return keys[(i + 1) % keys.length];
+}
+
+/** Trainings für die Rotation aus der DB (zählt auch nicht beendete Einheiten mit Arbeitssätzen) */
+export async function rotationsTrainings(db) {
+  const [trs, saetze] = await Promise.all([
+    db.all('trainings', (t) => t.art === 'kraft' && !!t.vorlage),
+    db.all('saetze', (s) => s.typ !== 'aufwaermen'),
+  ]);
+  const mitSatz = new Set(saetze.map((s) => s.training_id));
+  return trs.map((t) => ({ vorlage: t.vorlage, start: t.start, datum: t.datum, absolviert: !!(t.ende || t.minuten != null || mitSatz.has(t.id)) }));
+}

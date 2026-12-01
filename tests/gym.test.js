@@ -1,6 +1,7 @@
 import { mergeKatalog, ueberschreibung, baueHistorie, historie, aufwaermModus, planAus, zeilen, vorschlagFuer,
   laufendesTraining, startTraining, beendeTraining, speichereSatz, zusammenfassung, trainingsText, bestwerteListe, zeitPhase, aufwaermSpec, pruefeGym, wendeGymAn,
-  muskelnFuer, offenesFruehereTraining, dauerBisLetztemSatz, wochenVolumen, feedbackBereinigt, feedbackText, speichereFeedback, highlights, kurzText, sicherheitsZeile } from '../gym.js';
+  muskelnFuer, offenesFruehereTraining, dauerBisLetztemSatz, wochenVolumen, feedbackBereinigt, feedbackText, speichereFeedback, highlights, kurzText, sicherheitsZeile,
+  naechsteVorlageKey, rotationsTrainings, entwurfKompakt, entwurfAnwenden, entwurfSchreiben, entwurfLesen, entwurfLoeschen } from '../gym.js';
 
 function fakeDb(start = {}) {
   const t = { uebungen: [], trainings: [], saetze: [], profil: [], ...start };
@@ -264,5 +265,43 @@ export default async function (t) {
     t.gleich(kurzText(''), '', 'Kurztext leer');
     t.gleich(sicherheitsZeile('Sitz 4\nVorsicht: Schulter schmerzt bei Tiefe'), 'Vorsicht: Schulter schmerzt bei Tiefe', 'Warnzeile erkannt');
     t.gleich(sicherheitsZeile('Griff weit, Sitz 3'), null, 'normale Notiz keine Warnung');
+  }
+  {
+    // Rotation nach dem tatsächlich zuletzt absolvierten Training
+    const K = ['ok-a', 'uk-a', 'ok-b', 'uk-b'];
+    const tr = (vorlage, datum, absolviert = true) => ({ vorlage, datum, start: datum + 'T18:00:00', absolviert });
+    t.gleich(naechsteVorlageKey(K, [], '2026-12-02'), 'ok-a', 'Rotation: ohne Historie die erste');
+    t.gleich(naechsteVorlageKey(K, [tr('uk-b', '2026-11-28'), tr('ok-a', '2026-12-01')], '2026-12-02'), 'uk-a', 'vorgezogen: nach OK-A heute folgt UK-A, nicht wieder OK-A');
+    t.gleich(naechsteVorlageKey(K, [tr('ok-a', '2026-12-01', false)], '2026-12-02'), 'ok-a', 'nicht absolviert zählt nicht');
+    t.gleich(naechsteVorlageKey(K, [tr('uk-b', '2026-11-28')], '2026-12-02'), 'ok-a', 'Rotation läuft um');
+    t.gleich(naechsteVorlageKey(K, [tr('ok-b', '2026-12-01')], '2026-12-02'), 'uk-b', 'nach OK-B folgt UK-B');
+    t.gleich(naechsteVorlageKey(['ok-a', 'ok-b', 'uk-a'], [tr('ok-a', '2026-12-01')], '2026-12-02'), 'uk-a', 'gleiche Muskelgruppe am Folgetag wird übersprungen');
+    t.gleich(naechsteVorlageKey(['ok-a', 'ok-b', 'uk-a'], [tr('ok-a', '2026-11-29')], '2026-12-02'), 'ok-b', 'nach Ruhetagen normale Rotation');
+    t.gleich(naechsteVorlageKey(['x'], [tr('x', '2026-12-01')], '2026-12-02'), 'x', 'einzelne Vorlage');
+    t.gleich(naechsteVorlageKey([], [], '2026-12-02'), null, 'ohne Vorlagen null');
+    // aus der DB: nicht beendetes Training mit Arbeitssatz zählt
+    const db = fakeDb();
+    const a = await startTraining(db, 'ok-a', { 'ok-a': { name: 'OK A', uebungen: [] } }, new Date(2026, 11, 1, 18, 0));
+    t.gleich((await rotationsTrainings(db)).map((x) => x.absolviert), [false], 'ohne Satz nicht absolviert');
+    await speichereSatz(db, { training: a, uebung_id: 'a', reihenfolge: 1, typ: 'arbeit', nr: 1, gewicht: 50, wdh: 10 });
+    t.gleich((await rotationsTrainings(db)).map((x) => x.absolviert), [true], 'mit Arbeitssatz absolviert, auch ohne Beenden');
+  }
+  {
+    // Entwürfe überleben Neuladen
+    const mem = new Map();
+    const st = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) };
+    const drafts = { 'a|arbeit|1': { gewicht: 62.5, wdh: 8, rir: null, geaendert: { gewicht: true } }, 'a|arbeit|2': { gewicht: 60, wdh: 8, rir: null } };
+    t.gleich(entwurfKompakt(drafts), { 'a|arbeit|1': { gewicht: 62.5 } }, 'nur geänderte Felder');
+    entwurfSchreiben('k', drafts, st, 1000);
+    const g = entwurfLesen('k', st, 2000);
+    t.gleich(entwurfAnwenden({ gewicht: 60, wdh: 8, rir: null }, g['a|arbeit|1']).gewicht, 62.5, 'Entwurf schlägt Vorschlag');
+    t.gleich(entwurfAnwenden({ gewicht: 60, wdh: 8, rir: null }, g['a|arbeit|1']).wdh, 8, 'ungeänderte Felder bleiben Vorschlag');
+    t.gleich(entwurfAnwenden({ gewicht: 60, wdh: 8, rir: null }, undefined).gewicht, 60, 'ohne Entwurf Vorschlag');
+    t.gleich(entwurfLesen('k', st, 1000 + 4 * 24 * 3600 * 1000), {}, 'alte Entwürfe verfallen');
+    entwurfSchreiben('k', {}, st, 3000);
+    t.gleich(entwurfLesen('k', st, 3000), {}, 'leer räumt auf');
+    entwurfSchreiben('k', drafts, st, 1000); entwurfLoeschen('k', st);
+    t.gleich(entwurfLesen('k', st, 1000), {}, 'gelöscht');
+    t.gleich(entwurfLesen('k', null), {}, 'ohne Speicher kein Fehler');
   }
 }
