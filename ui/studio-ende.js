@@ -2,6 +2,7 @@
 import * as gym from '../gym.js';
 import * as calc from '../calc.js';
 import { icon } from './icons.js';
+import { ki } from '../plattform.js';
 import { h, zf, zf1, toast, kopiere, fehlerText } from './util.js';
 import { sheet } from './sheet.js';
 import { trainingsModus } from './studio-timer.js';
@@ -85,7 +86,7 @@ export async function zeigeEnde(S, training) {
 
   const kopieren = async () => {
     const text = gym.trainingsText(training, z); // zum Klickzeitpunkt, damit das Feedback enthalten ist
-    if (await kopiere(text)) { toast('Kopiert – im Claude-Chat einfügen'); return; }
+    if (await kopiere(text)) { toast(`Kopiert – im ${ki()}-Chat einfügen`); return; }
     sheet('Text manuell kopieren', (body) => {
       const ta = h('textarea', { rows: '10', readonly: true, class: 'kurlog-ta' });
       ta.value = text;

@@ -15,7 +15,7 @@
     },
     {
       "id": "tagesstart",
-      "text": "Tagesstart kopieren → neuer Claude-Chat im Projekt Kur-Coach"
+      "text": "Tagesstart kopieren → neuer {ki}-Chat{im_projekt}"
     },
     {
       "id": "plan_check",
@@ -30,7 +30,7 @@
   "fruehstueck": [
     {
       "id": "foto_fruehstueck",
-      "text": "Frühstück fotografieren (von oben, Gabel als Referenz) → Claude"
+      "text": "Frühstück fotografieren (von oben, Gabel als Referenz) → {ki}"
     },
     {
       "id": "protein_fruehstueck",
@@ -54,7 +54,7 @@
   "mittag": [
     {
       "id": "foto_mittag",
-      "text": "Mittagssnack fotografieren → Claude"
+      "text": "Mittagssnack fotografieren → {ki}"
     },
     {
       "id": "protein_mittag",
@@ -82,7 +82,7 @@
     },
     {
       "id": "training_loggen",
-      "text": "Training an Claude melden (Art, Dauer, Gewichte)"
+      "text": "Training an {ki} melden (Art, Dauer, Gewichte)"
     },
     {
       "id": "bewegung_nm",
@@ -92,7 +92,7 @@
   "abend": [
     {
       "id": "foto_dinner",
-      "text": "Dinner fotografieren → Claude (zuerst Salat, Beilage klein)"
+      "text": "Dinner fotografieren → {ki} (zuerst Salat, Beilage klein)"
     },
     {
       "id": "protein_abend",
@@ -131,7 +131,7 @@
   "abschluss": [
     {
       "id": "claude_abschluss",
-      "text": "„Abschluss“ an Claude senden"
+      "text": "„Abschluss“ an {ki} senden"
     },
     {
       "id": "kurlog_import",

@@ -3,6 +3,7 @@ import * as db from './db.js';
 import * as calc from './calc.js';
 import { icon } from './ui/icons.js';
 import { h } from './ui/util.js';
+import { setzeEinst } from './plattform.js';
 import { slotStarts } from './ui/daten.js';
 import * as heute from './ui/heute.js';
 import * as checkliste from './ui/checkliste.js';
@@ -74,6 +75,7 @@ async function route() {
     }
   }
   if (mein !== token) return;
+  setzeEinst(profil?.einstellungen);
 
   const x = window.scrollY;
   const chipsX = [...main.querySelectorAll('.chips.scroll')].map((c) => c.scrollLeft);

@@ -6,6 +6,7 @@ import { baueKurkontext } from './daten.js';
 import * as gym from '../gym.js';
 import { pruefePlan, speicherePlan } from '../plan.js';
 import { icon } from './icons.js';
+import { ki } from '../plattform.js';
 import { h, toast, kopiere, fehlerText, zfEingabe, hhmm, pad2 } from './util.js';
 
 /** Sticky Fußleiste für Speichern-Buttons: bleibt über der iOS-Tastatur erreichbar */
@@ -195,7 +196,7 @@ export function kurlogSheet() {
   try { if (navigator.clipboard?.readText) clipPromise = navigator.clipboard.readText(); } catch { clipPromise = null; }
   sheet('KURLOG importieren', (body, close) => {
     const ta = h('textarea', {
-      rows: '5', placeholder: 'KURLOG-Block aus dem Claude-Chat hier einfügen', autocapitalize: 'off',
+      rows: '5', placeholder: `KURLOG-Block aus dem ${ki()}-Chat hier einfügen`, autocapitalize: 'off',
       autocorrect: 'off', spellcheck: 'false', class: 'kurlog-ta',
     });
     const fb = fehlerBox();
@@ -387,7 +388,7 @@ export async function checkinSheet() {
 export async function tagesstartKopieren() {
   let text;
   try { text = await baueKurkontext(); } catch (e) { toast(calc.kontextName() + ' nicht möglich: ' + fehlerText(e)); return; }
-  if (await kopiere(text)) { toast(calc.kontextName() + ' kopiert – im Claude-Chat einfügen'); return; }
+  if (await kopiere(text)) { toast(calc.kontextName() + ` kopiert – im ${ki()}-Chat einfügen`); return; }
   sheet(calc.kontextName() + ' manuell kopieren', (body) => {
     const ta = h('textarea', { rows: '12', readonly: true, class: 'kurlog-ta', value: text });
     body.append(h('p', { class: 'sheet-text' }, 'Automatisches Kopieren wurde vom Browser blockiert. Text markieren und kopieren:'), ta);

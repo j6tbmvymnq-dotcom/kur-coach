@@ -1,5 +1,6 @@
 // kurlog.js – KURLOG-Parser/Import und KURKONTEXT-Erzeugung (reine Funktionen, kein DOM, keine DB-Importe)
 import { zahl, minutenText } from './calc.js';
+import { ki } from './plattform.js';
 
 const DATUM_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -61,7 +62,7 @@ function versuche(text, pos) {
 
 export function parseKurlog(text) {
   const t = String(text ?? '');
-  if (!t.trim()) return { ok: false, daten: null, fehler: 'Der Text ist leer. Bitte den KURLOG-Block aus der Claude-Antwort einfügen.' };
+  if (!t.trim()) return { ok: false, daten: null, fehler: 'Der Text ist leer. Bitte den KURLOG-Block aus der ' + ki() + '-Antwort einfügen.' };
   // Zeichenweise 1:1-Ersetzung typografischer Anführungszeichen, Indizes bleiben gleich
   const t2 = t.replace(/[„“”‟″«»]/g, '"');
   const re = /KURLOG\s*v1/gi;
@@ -94,7 +95,7 @@ export function parseKurlog(text) {
     } else if (r.fehler === 'offen') {
       fehler.push(`Block ${i + 1}: Das JSON ist unvollständig (Klammer wird nicht geschlossen). Wurde die Antwort abgeschnitten? Bitte den ganzen Block kopieren.`);
     } else {
-      fehler.push(`Block ${i + 1}: Das JSON ist fehlerhaft (${r.meldung || 'ungültige Struktur'}). Bitte Claude bitten, den KURLOG erneut auszugeben.`);
+      fehler.push(`Block ${i + 1}: Das JSON ist fehlerhaft (${r.meldung || 'ungültige Struktur'}). Bitte ${ki()} bitten, den KURLOG erneut auszugeben.`);
     }
   });
   if (fehler.length) return { ok: false, daten: null, fehler: fehler.join('\n') };

@@ -2,10 +2,11 @@
 import * as db from '../db.js';
 import * as calc from '../calc.js';
 import { icon } from './icons.js';
-import { h, toast, fehlerText } from './util.js';
+import { h, toast, fehlerText, kopiere, minZuHhmm } from './util.js';
 import { bestaetigen, sheet } from './sheet.js';
-import { profilFormular, profilZeile } from './profilform.js';
-import { standardChecklisten } from './daten.js';
+import { profilFormular, profilZeile, praeferenzFormular } from './profilform.js';
+import { standardChecklisten, slotStarts } from './daten.js';
+import { setzeEinst, istAndroid, zeigeAndroidErinnerungen, installierbar, installieren, istInstalliert } from '../plattform.js';
 import { bedingungText } from '../statistik.js';
 
 export const keinAutoRender = true;
@@ -14,7 +15,9 @@ async function profilJetzt() { return (await db.get('profil', 'me')) || {}; }
 
 async function einstellungenSpeichern(teil) {
   const p = await profilJetzt();
-  await db.put('profil', { ...p, einstellungen: { ...(p.einstellungen || {}), ...teil } });
+  const einst = { ...(p.einstellungen || {}), ...teil };
+  await db.put('profil', { ...p, einstellungen: einst });
+  setzeEinst(einst);
 }
 
 function karte(titel, ...inhalt) {
@@ -66,6 +69,8 @@ const MODUS_TEXT = {
   fettabbau: 'Fett abbauen, Muskeln halten',
   rekomposition: 'Muskeln aufbauen, Fett leicht senken',
   aufbau: 'Muskeln aufbauen, kleiner Überschuss',
+  abnehmen: 'Moderates Defizit (ca. 20 %), viel Eiweiß',
+  fitness: 'Gewicht halten, fit bleiben',
 };
 
 function zielKarte(profil) {
@@ -90,6 +95,52 @@ function zielKarte(profil) {
   };
   zeichne();
   return karte('Ziel der Kur', chips, text, hinweis.el);
+}
+
+// ---------------------------------------------------------------- Assistent, Uhr/Band, Installation
+function geraeteKarte(profil) {
+  const hinweis = speicherHinweis();
+  let kette = Promise.resolve();
+  const speichern = () => {
+    kette = kette.then(async () => { await einstellungenSpeichern(form.lesen()); hinweis.zeige(); })
+      .catch((e) => toast('Nicht gespeichert: ' + fehlerText(e)));
+  };
+  const form = praeferenzFormular(profil.einstellungen, { mitAdvent: true, kurStart: profil.kur_start, onAenderung: speichern });
+  const inst = h('div', null);
+  if (istAndroid() && !istInstalliert()) {
+    if (installierbar()) {
+      inst.append(h('button', { type: 'button', class: 'btn', onclick: async () => { if (await installieren()) inst.replaceChildren(); } }, 'App installieren'));
+    } else {
+      inst.append(h('p', { class: 'muted klein-text' }, 'App installieren: Chrome-Menü (drei Punkte) → „App installieren“ bzw. „Zum Startbildschirm hinzufügen“.'));
+    }
+  }
+  return karte('Assistent & Gerät', form.el, inst, hinweis.el);
+}
+
+// ---------------------------------------------------------------- Erinnerungen (Android): ?slot=-Links für MacroDroid & Co.
+function erinnerungenKarte(profil) {
+  const starts = slotStarts(profil.einstellungen);
+  const basis = location.origin + location.pathname;
+  const zeilen = calc.SLOTS.map((s) => {
+    const url = `${basis}?slot=${s}`;
+    const zeit = s === 'morgen' ? 'beim Aufstehen' : s === 'abschluss' ? `ab ${minZuHhmm(starts[s])}` : `um ${minZuHhmm(starts[s])}`;
+    return h('li', { class: 'slot-zeile' },
+      h('div', { class: 'slot-kopf' }, h('strong', null, calc.SLOT_NAMEN[s]), h('span', { class: 'muted klein-text' }, zeit)),
+      h('div', { class: 'url-zeile' }, h('code', null, url),
+        h('button', { type: 'button', class: 'icon-btn', 'aria-label': `Link ${calc.SLOT_NAMEN[s]} kopieren`, html: icon('copy'),
+          onclick: async () => toast((await kopiere(url)) ? 'Link kopiert' : 'Kopieren nicht möglich') })));
+  });
+  return h('details', { class: 'karte einst einst-details' },
+    h('summary', null, h('span', { class: 'klein-titel' }, 'Erinnerungen (Android)'), h('span', { class: 'sum-pfeil', html: icon('down', 20) })),
+    h('div', { class: 'einst-body' },
+      h('p', { class: 'muted' }, 'Die App kann auf Android nicht selbst erinnern. Eine Automations-App öffnet zur Uhrzeit den Link der passenden Checkliste.'),
+      h('ol', { class: 'kb-schritte' },
+        h('li', null, 'MacroDroid installieren (Play Store).'),
+        h('li', null, 'Neues Makro: Auslöser „Tageszeit“ (Uhrzeit und Wochentage wählen).'),
+        h('li', null, 'Aktion „Website öffnen“ (Webseite/URL), den kopierten Link einfügen.'),
+        h('li', null, 'In den Android-Einstellungen MacroDroid vom Akku-Sparen ausnehmen, sonst feuern Makros nicht zuverlässig.')),
+      h('ul', { class: 'slot-liste' }, zeilen),
+      h('p', { class: 'muted klein-text' }, 'Details: docs/android-automationen.md')));
 }
 
 // ---------------------------------------------------------------- Checklisten
@@ -195,6 +246,6 @@ export async function render(el, params = {}) {
     h('h1', { class: 'titel gross' }, 'Mehr'),
     h('div', { class: 'spalten' },
       h('div', { class: 'spalte' }, zielKarte(profil), profilKarte(profil)),
-      h('div', { class: 'spalte' }, checklistenKarte(), konto,
+      h('div', { class: 'spalte' }, geraeteKarte(profil), zeigeAndroidErinnerungen(profil.einstellungen) ? erinnerungenKarte(profil) : null, checklistenKarte(), konto,
         h('a', { href: '#/backend', class: 'zeilen-link' }, h('span', null, 'Daten & Sync'), h('span', { html: icon('right', 22) }))))));
 }

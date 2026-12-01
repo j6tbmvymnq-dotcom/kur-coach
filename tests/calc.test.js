@@ -1,5 +1,6 @@
 // Tests für calc.js. Erwartungswerte von Hand nachgerechnet (nicht aus dem Code abgeleitet).
 import * as C from '../calc.js';
+import * as P from '../plattform.js';
 
 const PROFIL_M = { geschlecht: 'm', groesse_cm: 182, geburtsjahr: 1992 };
 const U = { schrittweite_kg: 2.5, wdh_min: 8, wdh_max: 12 };
@@ -120,6 +121,38 @@ export default function (t) {
   t.gleich(tzA.kcal, 2734, 'tagesziele Aufbau: 2492+242 = 2734');
   t.gleich(tzA.makros.protein, 150, 'tagesziele Aufbau: Protein 68*2,2 = 149,6 -> 150');
   t.gleich(C.kcalZielEvidenz(2000, 1500, 200, null, -0.25), 2200, 'Überschuss max +10 %');
+  const mProfil = (ziel) => ({ geschlecht: 'm', groesse_cm: 182, geburtsjahr: 1992, einstellungen: ziel ? { ziel_modus: ziel } : {} });
+  const mZiel = (ziel) => C.tagesziele({ profil: mProfil(ziel), messung: { gewicht: 88, fettmasse: 20 }, tag: {}, trainings: [], datum: '2026-11-23' });
+  t.gleich(mZiel('abnehmen').kcal, 2008, 'Abnehmen: Defizit 88*0,5%*7700/7 = 484 -> 2492-484 = 2008 (ca. 19 %)');
+  t.gleich(mZiel('abnehmen').makros.protein, 177, 'Abnehmen: Protein 68*2,6 = 177 (2 g/kg)');
+  t.gleich(mZiel('fitness').kcal, 2492, 'Fitness: Erhaltung = Umsatz');
+  t.gleich(mZiel('fitness').makros.protein, 141, 'Fitness: Protein 68*2,0 = 136, Untergrenze 1,6*88 = 140,8 -> 141');
+  t.gleich(mZiel(undefined).kcal, 2250, 'ohne ziel_modus unverändert Rekomposition 2250');
+  t.gleich(C.modus({ einstellungen: { ziel_modus: 'unbekannt' } }), 'rekomposition', 'unbekannter Modus -> Rekomposition');
+
+  t.gruppe('Adventskalender-Schalter, KI-Name');
+  t.wahr(C.adventAktiv({ kur_start: '2026-11-25' }) && C.adventAktiv({ kur_start: '2026-11-25', einstellungen: {} }), 'Advent: Altbestand (Kurstart 25.11., keine Einstellung) bleibt an');
+  t.wahr(!C.adventAktiv({ kur_start: '2026-11-25', einstellungen: { adventskalender: false } }), 'Advent: explizit aus');
+  t.wahr(C.adventAktiv({ kur_start: '2027-01-10', einstellungen: { adventskalender: true } }), 'Advent: explizit an');
+  t.wahr(!C.adventAktiv({ kur_start: '2027-01-10' }) && !C.adventAktiv({}) && !C.adventAktiv(null), 'Advent: andere Profile aus');
+  t.gleich([undefined, {}, { ki_anbieter: 'claude' }, { ki_anbieter: 'chatgpt' }, { ki_anbieter: 'gemini' }, { ki_anbieter: 'andere' }, { ki_anbieter: 'x' }].map(C.kiName),
+    ['Claude', 'Claude', 'Claude', 'ChatGPT', 'Gemini', 'KI', 'Claude'], 'kiName');
+
+  t.gruppe('Plattform');
+  const AND = { userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) Chrome/126', userAgentData: { platform: 'Android' } };
+  const IPH = { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Safari', platform: 'iPhone', maxTouchPoints: 5 };
+  const IPAD = { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Safari', platform: 'MacIntel', maxTouchPoints: 5 };
+  const WIN = { userAgent: 'Mozilla/5.0 (Windows NT 10.0) Chrome', platform: 'Win32', maxTouchPoints: 0 };
+  t.wahr(P.istAndroid(AND) && !P.istIOS(AND), 'Android erkannt');
+  t.wahr(P.istIOS(IPH) && P.istIOS(IPAD) && !P.istAndroid(IPH), 'iPhone/iPad erkannt');
+  t.wahr(!P.istIOS(WIN) && !P.istAndroid(WIN), 'Desktop weder noch');
+  t.wahr(P.zeigeIOSHinweise({}, IPH) && P.zeigeIOSHinweise(undefined, WIN) && P.zeigeIOSHinweise({}, IPAD), 'iOS-Hinweise: Altprofil wie bisher');
+  t.wahr(!P.zeigeIOSHinweise({}, AND) && !P.zeigeIOSHinweise({ wearable: 'android_band' }, IPH) && P.zeigeIOSHinweise({ wearable: 'apple_watch' }, AND), 'iOS-Hinweise: Android/Band aus, Apple Watch an');
+  t.wahr(P.zeigeAndroidErinnerungen({ wearable: 'android_band' }, WIN) && P.zeigeAndroidErinnerungen({}, AND) && !P.zeigeAndroidErinnerungen({}, IPH), 'Android-Erinnerungen');
+  P.setzeEinst({ ki_anbieter: 'gemini' });
+  t.gleich(P.ki(), 'Gemini', 'ki() aus gesetzten Einstellungen');
+  P.setzeEinst(null);
+  t.gleich(P.ki(), 'Claude', 'ki() ohne Einstellungen = Claude');
 
   t.gruppe('Readiness');
   const vt = [50, 52, 48, 50].map((h, i) => ({ datum: `2026-11-2${i}`, hrv_ms: h, ruhepuls: 55 }));

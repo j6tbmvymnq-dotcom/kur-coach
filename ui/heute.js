@@ -1,6 +1,7 @@
 // Screen "Heute": Ringe, nächster Termin, Zeitleiste, Schnellaktionen
 import * as calc from '../calc.js';
 import { icon } from './icons.js';
+import { ki } from '../plattform.js';
 import { h, zf, minZuHhmm, hhmm, toast, fehlerText } from './util.js';
 import { ladeTag, slotStarts, zuWenigWarnung, ZIEL_TRAINING_MIN, naechsteVorlage, starteVorlage } from './daten.js';
 import * as db from '../db.js';
@@ -215,7 +216,7 @@ export async function render(el) {
       h('button', { type: 'button', class: 'btn klein', onclick: () => mahlzeitSheet() }, h('span', { html: icon('food', 18) }), ' Mahlzeit'),
       h('button', { type: 'button', class: 'btn klein', onclick: () => checkinSheet() }, h('span', { html: icon('check', 18) }), ' Check-in')),
     h('div', { class: 'bruecke' },
-      h('span', { class: 'muted klein-text' }, 'Claude-Brücke'),
+      h('span', { class: 'muted klein-text' }, `${ki()}-Brücke`),
       h('div', { class: 'aktionen-zeile' },
         h('button', { type: 'button', class: 'btn klein', onclick: () => tagesstartKopieren() }, h('span', { html: icon('copy', 18) }), ' ' + calc.kontextName()),
         h('button', { type: 'button', class: 'btn klein', onclick: () => kurlogSheet() }, h('span', { html: icon('upload', 18) }), ' KURLOG'))));

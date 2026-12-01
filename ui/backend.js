@@ -4,6 +4,7 @@ import * as calc from '../calc.js';
 import { icon } from './icons.js';
 import { h, zf, zf1, toast, kopiere, fehlerText, APP_VERSION, minZuHhmm, pad2 } from './util.js';
 import { bestaetigen } from './sheet.js';
+import { zeigeIOSHinweise } from '../plattform.js';
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from '../config.js';
 import { slotStarts, ladeEvidenz, ladeTag } from './daten.js';
 
@@ -137,7 +138,7 @@ function berechnungSektion(d) {
     ['Grundumsatz Mifflin', mitEinheit(gu.mifflin, 'kcal')],
     ['Grundumsatz Katch', mitEinheit(gu.katch, 'kcal')],
     ['Grundumsatz verwendet', mitEinheit(gu.wert, 'kcal')],
-    ['Umsatz', um.wert != null ? `${zf(um.wert)} kcal (${um.quelle === 'watch' ? 'Watch' : 'Schätzung'})` : '–'],
+    ['Umsatz', um.wert != null ? `${zf(um.wert)} kcal (${um.quelle === 'watch' ? (zeigeIOSHinweise(d.einst) ? 'Watch' : 'Band') : 'Schätzung'})` : '–'],
     ['Modus', `${M.name}, ${dez(M.rate)} %/Woche`],
     [ueber ? 'Überschuss' : 'Defizit', z.defizit != null ? `${zf(Math.abs(z.defizit))} kcal` : '–'],
     ['Kalorienziel', mitEinheit(z.kcal, 'kcal')],
@@ -241,7 +242,7 @@ function zeitenSektion(profil) {
     return h('li', { class: 'slot-zeile' },
       h('div', { class: 'slot-kopf' }, h('strong', null, calc.SLOT_NAMEN[s]), inp),
       h('div', { class: 'url-zeile' }, h('code', null, url),
-        h('button', { type: 'button', class: 'icon-btn', 'aria-label': `Kurzbefehl-URL ${calc.SLOT_NAMEN[s]} kopieren`, html: icon('copy'),
+        h('button', { type: 'button', class: 'icon-btn', 'aria-label': `URL ${calc.SLOT_NAMEN[s]} kopieren`, html: icon('copy'),
           onclick: async () => toast((await kopiere(url)) ? 'URL kopiert' : 'Kopieren nicht möglich') })));
   });
   const speichern = async () => {
@@ -250,8 +251,9 @@ function zeitenSektion(profil) {
     await einstellungenSpeichern({ slot_zeiten: z });
     toast('Zeiten gespeichert');
   };
-  return sektion('Checklisten-Zeiten und Kurzbefehl-URLs', '',
-    h('p', { class: 'muted' }, 'Die Zeiten steuern die Anzeige. Die Kurzbefehl-Automation selbst stellst du in der Kurzbefehle-App ein und trägst dort die URL ein.'),
+  const ios = zeigeIOSHinweise(profil?.einstellungen);
+  return sektion(ios ? 'Checklisten-Zeiten und Kurzbefehl-URLs' : 'Checklisten-Zeiten und Links', '',
+    h('p', { class: 'muted' }, ios ? 'Die Zeiten steuern die Anzeige. Die Kurzbefehl-Automation selbst stellst du in der Kurzbefehle-App ein und trägst dort die URL ein.' : 'Die Zeiten steuern die Anzeige. Erinnerungen mit diesen Links richtest du unter Mehr → Erinnerungen ein.'),
     h('ul', { class: 'slot-liste' }, zeilen),
     h('button', { type: 'button', class: 'btn primaer', onclick: speichern }, 'Zeiten speichern')).el;
 }
@@ -318,5 +320,5 @@ export async function render(el) {
       h('div', { class: 'sek-liste' }, syncSektion(), datenSektion()),
       h('div', { class: 'sek-liste' },
         h('h2', { class: 'klein-titel sek-gruppe' }, 'Weitere Details'),
-        belegeSektion(d, ev), supplementSektion(ev), health, waage, berechnungSektion(d), zeitenSektion(d.profil), watchSektion()))));
+        belegeSektion(d, ev), supplementSektion(ev), health, waage, berechnungSektion(d), zeitenSektion(d.profil), zeigeIOSHinweise(d.einst) ? watchSektion() : null))));
 }

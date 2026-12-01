@@ -19,7 +19,7 @@ function kurWoche(kurStart, datum) {
  * daten = { profil, trainings, saetze, tageswerte, katalogMap, vorlagen, heute }
  */
 export function trainingsExport({ profil = {}, trainings = [], saetze = [], tageswerte = [], katalogMap = new Map(), vorlagen = {}, heute = calc.isoDatum() }) {
-  const kurStart = profil.kur_start || '2026-11-25';
+  const kurStart = profil.kur_start || heute;
   const name = (id) => katalogMap.get(id)?.name || id;
   const zeilen = [];
   const kt = calc.kurTag(kurStart, heute, profil.kur_tage || 21);

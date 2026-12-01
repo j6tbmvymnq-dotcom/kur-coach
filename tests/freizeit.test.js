@@ -76,6 +76,8 @@ export default function (t) {
   t.gleich(L.trenneHinweis('').text, '', 'leer');
   t.wahr(L.unbestaetigt({ bestaetigt: false }) && !L.unbestaetigt({ zu_pruefen: true }), 'Badge nur bei bestaetigt=false');
   t.gleich(L.kartenUrl({ name: 'Schloss', ort: 'Bad Wurzach, Marktstraße' }), 'https://maps.apple.com/?daddr=' + encodeURIComponent('Schloss, Bad Wurzach, Marktstraße'), 'Karten-URL kodiert');
+  t.gleich(L.kartenUrl({ name: 'Schloss', ort: 'Bad Wurzach' }, true), 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent('Schloss, Bad Wurzach'), 'Karten-URL Google Maps (Android)');
+  t.gleich(L.kartenUrl({}, true), null, 'Karten-URL leer -> null');
   t.gleich(L.telefonVon({ oeffnungszeiten: 'Vor Besuch anrufen: +49 7564 302190' }), '+49 7564 302190', 'Telefon aus Daten');
   t.gleich(L.telUrl('+49 7564 302190'), 'tel:+497564302190', 'tel-Link');
   t.gleich(L.fahrplanUrl({ anreise: 'Fahrplan prüfen' }), null, 'kein erfundener Fahrplan-Link');

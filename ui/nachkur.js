@@ -3,6 +3,7 @@ import * as calc from '../calc.js';
 import * as gym from '../gym.js';
 import * as db from '../db.js';
 import { icon } from './icons.js';
+import { ki } from '../plattform.js';
 import { h, toast, kopiere, fehlerText } from './util.js';
 import { baueKurabschluss } from './daten.js';
 import { nachKurSichtbar, ANKER, proteinHeim, heimplanListe, WOCHEN_VORSCHLAG, erhaltungText } from '../nachkur.js';
@@ -18,7 +19,7 @@ export async function nachKurKarte(d) {
   const gewicht = d.messung?.gewicht ?? null;
   const protein = proteinHeim(gewicht);
   const kopieren = async () => {
-    try { toast((await kopiere(await baueKurabschluss(d.datum))) ? 'KURABSCHLUSS kopiert – im Claude-Projekt einfügen' : 'Kopieren nicht möglich'); }
+    try { toast((await kopiere(await baueKurabschluss(d.datum))) ? `KURABSCHLUSS kopiert – im ${ki()}-${ki() === 'Claude' ? 'Projekt' : 'Chat'} einfügen` : 'Kopieren nicht möglich'); }
     catch (e) { toast('Kopieren fehlgeschlagen: ' + fehlerText(e)); }
   };
   return h('details', { class: 'karte einst einst-details nachkur' },

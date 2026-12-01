@@ -2,8 +2,10 @@
 import * as calc from '../calc.js';
 import { h } from './util.js';
 import { feld, zahlInput } from './sheet.js';
+import { istAndroid } from '../plattform.js';
 
-export const STANDARD = { kur_start: '2026-11-25', kur_tage: 21 };
+// Neue Profile: Kurstart = heute (Luis' Altprofil hat sein Datum gespeichert und ist nicht betroffen)
+export const STANDARD = { get kur_start() { return calc.isoDatum(); }, kur_tage: 21 };
 
 /** onAenderung: wird nach jeder Änderung (Feld verlassen, Chip getippt) aufgerufen – für Autospeichern */
 export function profilFormular(profil = {}, { mitStandard = false, onAenderung = null } = {}) {
@@ -71,4 +73,46 @@ export function profilZeile(alt, werte, extraEinstellungen = {}) {
   const einst = { ...(alt?.einstellungen || {}), ...extraEinstellungen };
   if (sauna != null) einst.aerztliche_sperre = sauna ? ['sauna'] : [];
   return { ...(alt || {}), ...w, einstellungen: einst };
+}
+
+// ---------------------------------------------------------------- Einstellungen: Ziel, KI-Anbieter, Wearable (profil.einstellungen)
+export const ZIEL_OPTIONEN = [['rekomposition', 'Muskeln aufbauen'], ['abnehmen', 'Abnehmen'], ['fitness', 'Fit bleiben']];
+export const KI_OPTIONEN = [['claude', 'Claude'], ['chatgpt', 'ChatGPT'], ['gemini', 'Gemini'], ['andere', 'Andere']];
+export const WEARABLE_OPTIONEN = [['apple_watch', 'Apple Watch'], ['android_band', 'Android / Fitnessband'], ['keins', 'Keins']];
+
+/** Chip-Gruppe (Radio). onWahl(key) wird nach jeder Wahl aufgerufen. */
+function chipGruppe(label, optionen, start, onWahl) {
+  let aktiv = start;
+  const box = h('div', { class: 'chips', role: 'radiogroup', 'aria-label': label });
+  const zeichne = () => box.replaceChildren(...optionen.map(([k, t]) => h('button', {
+    type: 'button', role: 'radio', 'aria-checked': String(aktiv === k), class: 'chip' + (aktiv === k ? ' aktiv' : ''),
+    onclick: () => { aktiv = k; zeichne(); if (onWahl) onWahl(k); },
+  }, t)));
+  zeichne();
+  return { el: h('div', { class: 'feld' }, h('span', { class: 'feld-label' }, label), box), wert: () => aktiv };
+}
+
+/**
+ * Auswahl für KI-Anbieter, Wearable (und im Onboarding das Ziel, in Mehr optional der Adventskalender).
+ * lesen() -> Teil-Objekt für profil.einstellungen (immer mit profilZeile/Merge speichern).
+ * Altprofile ohne Werte: Anzeige = bisheriges Verhalten (Claude, Apple Watch).
+ */
+export function praeferenzFormular(einst = {}, { mitZiel = false, mitAdvent = false, kurStart = null, onAenderung = null } = {}) {
+  const e = einst || {};
+  const chg = () => { if (onAenderung) onAenderung(); };
+  const ziel = mitZiel ? chipGruppe('Ziel', ZIEL_OPTIONEN, calc.modus({ einstellungen: e }), chg) : null;
+  const ki = chipGruppe('KI-Assistent (für Texte und Hinweise)', KI_OPTIONEN, e.ki_anbieter || 'claude', chg);
+  const wStart = e.wearable || (istAndroid() ? 'android_band' : 'apple_watch');
+  const wear = chipGruppe('Uhr / Band', WEARABLE_OPTIONEN, wStart, chg);
+  const advent = mitAdvent ? h('input', { type: 'checkbox', checked: calc.adventAktiv({ einstellungen: e, kur_start: kurStart }) }) : null;
+  if (advent) advent.addEventListener('change', chg);
+  const el = h('div', { class: 'gruppe' }, ziel?.el, ki.el, wear.el,
+    advent ? h('label', { class: 'check-zeile' }, advent, h('span', null, 'Adventskalender-Erinnerung (1.–24.12.)')) : null);
+  function lesen() {
+    const out = { ki_anbieter: ki.wert(), wearable: wear.wert() };
+    if (ziel) out.ziel_modus = ziel.wert();
+    if (advent) out.adventskalender = advent.checked;
+    return out;
+  }
+  return { el, lesen };
 }

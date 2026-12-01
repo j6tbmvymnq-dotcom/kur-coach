@@ -207,10 +207,12 @@ export function trenneHinweis(text) {
 }
 
 // ---------------------------------------------------------------- Links
-export function kartenUrl(x) {
+/** google = true (Android): Google-Maps-Link, sonst Apple Karten wie bisher */
+export function kartenUrl(x, google = false) {
   const q = String(x?.adresse || x?.ort || x?.name || '').trim();
   if (!q) return null;
   const mitName = x?.adresse || !x?.name ? q : `${x.name}, ${q}`;
+  if (google) return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mitName)}`;
   return `https://maps.apple.com/?daddr=${encodeURIComponent(mitName)}`;
 }
 /** Erste Telefonnummer aus Feldern (nur wenn so in den Daten steht) */

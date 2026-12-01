@@ -3,6 +3,7 @@ import * as db from '../db.js';
 import * as gym from '../gym.js';
 import * as calc from '../calc.js';
 import { icon } from './icons.js';
+import { ki, zeigeIOSHinweise, einst as plattformEinst } from '../plattform.js';
 import { h, zf1, toast, fehlerText, kopiere } from './util.js';
 import { trainingsExportAusDb, planZuruecksetzen } from '../plan.js';
 import { ladeReadiness } from './daten.js';
@@ -105,7 +106,7 @@ async function zeigeStart(S) {
   const exportKopieren = async () => {
     try {
       const text = await trainingsExportAusDb(d);
-      toast((await kopiere(text)) ? 'Trainingsdaten kopiert – im Claude-Projekt einfügen' : 'Kopieren nicht möglich');
+      toast((await kopiere(text)) ? `Trainingsdaten kopiert – im ${ki()}-${ki() === 'Claude' ? 'Projekt' : 'Chat'} einfügen` : 'Kopieren nicht möglich');
     } catch (e) { toast('Export fehlgeschlagen: ' + fehlerText(e)); }
   };
   const zuruecksetzen = async () => {
@@ -118,7 +119,7 @@ async function zeigeStart(S) {
   const letzteAenderung = plan?.verlauf?.[plan.verlauf.length - 1];
   const planLink = h('details', { class: 'plan-link' },
     h('summary', null, 'Plan prüfen lassen'),
-    h('p', { class: 'muted' }, 'Kopiert Trainings, Sätze und Erholung fürs Claude-Projekt. Antwort unter „KURLOG importieren“ übernehmen.'),
+    h('p', { class: 'muted' }, `Kopiert Trainings, Sätze und Erholung fürs ${ki()}-${ki() === 'Claude' ? 'Projekt' : 'Chat'}. Antwort unter „KURLOG importieren“ übernehmen.`),
     h('button', { type: 'button', class: 'btn', onclick: exportKopieren }, h('span', { html: icon('copy', 22) }), ' Trainingsdaten kopieren'),
     plan?.stand ? h('p', { class: 'muted' }, `Plan angepasst am ${datumDe(plan.stand.slice(0, 10))}` + (letzteAenderung?.aenderungen?.length ? ': ' + letzteAenderung.aenderungen.join(' · ') : '')) : null,
     plan?.stand ? h('button', { type: 'button', class: 'btn klein', onclick: zuruecksetzen }, 'Grundplan wiederherstellen') : null);
@@ -144,7 +145,7 @@ async function zeigeStart(S) {
       h('div', { class: 'klein-titel' }, 'Training starten'),
       ...vorlagenKnoepfe,
       h('button', { type: 'button', class: 'btn', onclick: () => start(null) }, h('span', { html: icon('plus', 22) }), ' Frei'),
-      h('p', { class: 'muted klein-text' }, 'Watch: „Krafttraining“ vorher starten.')),
+      zeigeIOSHinweise(plattformEinst()) ? h('p', { class: 'muted klein-text' }, 'Watch: „Krafttraining“ vorher starten.') : null),
     volumenKarte(vol),
     h('div', { class: 'karte' },
       h('div', { class: 'klein-titel' }, 'Letzte Krafteinheiten'),

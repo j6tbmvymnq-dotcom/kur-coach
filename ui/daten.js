@@ -30,13 +30,15 @@ export async function ladeEvidenz() {
 }
 
 /** Platzhalter {protein_portion}, {protein_schlaf}, {kreatin} in Checklistentexten ersetzen (nie "{...}" anzeigen) */
-export function ersetzePlatzhalter(text, messung) {
+export function ersetzePlatzhalter(text, messung, einst = null) {
   const plan = calc.proteinPlan(messung);
   let t = String(text ?? '');
   t = plan ? t.replace(/\{protein_portion\}/g, String(plan.portion))
     : t.replace(/\{protein_portion\}\s*g\b/g, '~0,4 g/kg').replace(/\{protein_portion\}/g, '~0,4 g/kg');
   return t.replace(/\{protein_schlaf\}/g, String(calc.EVIDENZ.proteinVorSchlafG[1]))
     .replace(/\{kreatin\}/g, String(calc.EVIDENZ.kreatinG))
+    .replace(/\{ki\}/g, calc.kiName(einst))
+    .replace(/\{im_projekt\}/g, calc.kiName(einst) === 'Claude' ? ' im Projekt Kur-Coach' : '')
     .replace(/\{[a-z_]+\}/gi, '');
 }
 
@@ -90,8 +92,8 @@ export async function punkteFuerSlot(slot, d) {
     termine: d.termine, jetzt: new Date(), aerztlicheSperre: d.einst.aerztliche_sperre || [],
   };
   const punkte = basis.filter((p) => calc.bedingungErfuellt(p.wenn, ctx))
-    .map((p) => ({ ...p, text: ersetzePlatzhalter(p.text, d.messung) }));
-  const advent = slot === 'morgen' ? calc.adventPunkt(d.datum) : null;
+    .map((p) => ({ ...p, text: ersetzePlatzhalter(p.text, d.messung, d.einst) }));
+  const advent = slot === 'morgen' && calc.adventAktiv(d.profil) ? calc.adventPunkt(d.datum) : null;
   if (advent && !punkte.some((p) => p.id === advent.id)) punkte.splice(Math.min(1, punkte.length), 0, advent);
   return [...punkte, ...calc.terminPunkte(d.termine, new Date(), 3)];
 }

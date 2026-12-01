@@ -5,6 +5,7 @@ import { icon } from './icons.js';
 import { h, toast } from './util.js';
 import { sheet, feld } from './sheet.js';
 import * as L from '../freizeit-logik.js';
+import { nutzeGoogleMaps } from '../plattform.js';
 
 export const keinAutoRender = true;
 export const EVENT_ENDE = '2026-12-16';
@@ -136,7 +137,7 @@ function aktionen(zustand, x, planFn) {
   const telefon = L.telefonVon(x);
   return h('div', { class: 'fz-aktionen' },
     h('button', { type: 'button', class: 'btn klein', onclick: planFn }, h('span', { html: icon('plus', 18) }), ' In Plan eintragen'),
-    link(L.kartenUrl(x), 'In Karten öffnen'),
+    link(L.kartenUrl(x, nutzeGoogleMaps()), 'In Karten öffnen'),
     link(x.url, 'Website'),
     telefon ? h('a', { href: L.telUrl(telefon), class: 'fz-link' }, `Anrufen ${telefon}`) : null,
     link(L.fahrplanUrl(x), 'Fahrplan'));

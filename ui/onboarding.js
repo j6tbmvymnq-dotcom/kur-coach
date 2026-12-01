@@ -3,13 +3,14 @@ import * as db from '../db.js';
 import * as calc from '../calc.js';
 import { h, fehlerText, hhmm, pad2 } from './util.js';
 import { feld, zahlInput } from './sheet.js';
-import { profilFormular, profilZeile } from './profilform.js';
+import { profilFormular, profilZeile, praeferenzFormular } from './profilform.js';
 
 export const keinAutoRender = true;
 
 export async function render(el, params = {}) {
   const altProfil = await db.get('profil', 'me');
   const form = profilFormular(altProfil, { mitStandard: true });
+  const praef = praeferenzFormular(altProfil?.einstellungen, { mitZiel: true });
   const gew = zahlInput(null, { platzhalter: 'kg' });
   const kfa = zahlInput(null, { platzhalter: '%' });
   let werteK = null;
@@ -42,7 +43,7 @@ export async function render(el, params = {}) {
         schritt = 3; zeige();
       };
     } else {
-      inhalt = [h('p', null, 'Rahmen der Kur.'), form.kur,
+      inhalt = [h('p', null, 'Rahmen der Kur.'), form.kur, praef.el,
         h('p', { class: 'hinweis' }, 'Deine Ziele berechnet die App aus deinen Messwerten nach aktueller Studienlage (Einstellungen → Ziele & Belege).')];
       weiter = async () => {
         const r = form.lesen({ koerperPruefen: false });
@@ -56,7 +57,7 @@ export async function render(el, params = {}) {
           const k = calc.zahl(kfa.value);
           if (k != null) mess.kfa = k;
           await db.put('messungen', mess);
-          await db.put('profil', profilZeile(altProfil, { ...werteK, ...r.werte }, { onboarding_fertig: true }));
+          await db.put('profil', profilZeile(altProfil, { ...werteK, ...r.werte }, { ...praef.lesen(), adventskalender: false, onboarding_fertig: true }));
           params.weiter?.();
         } catch (e) { fehler(fehlerText(e)); }
       };

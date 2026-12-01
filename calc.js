@@ -198,6 +198,9 @@ export const ZIEL_MODI = {
   fettabbau:     { name: 'Fettabbau', rate: 0.8, proteinGproKgFFM: 2.6, schritte: [15000, 20000] },
   rekomposition: { name: 'Rekomposition', rate: 0.25, proteinGproKgFFM: 2.6, schritte: [10000, 12000] },
   aufbau:        { name: 'Aufbau', rate: -0.25, proteinGproKgFFM: 2.2, schritte: [8000, 10000] },
+  // Zusatzmodi für weitere Nutzer (Standard bleibt Rekomposition): moderates Defizit ca. 20 % bzw. Erhaltung
+  abnehmen:      { name: 'Abnehmen (moderat)', rate: 0.5, proteinGproKgFFM: 2.6, schritte: [10000, 12000] },
+  fitness:       { name: 'Fitness (Gewicht halten)', rate: 0, proteinGproKgFFM: 2.0, schritte: [8000, 10000] },
 };
 export const STANDARD_MODUS = 'rekomposition';
 export const modus = (profil) => ZIEL_MODI[profil?.einstellungen?.ziel_modus] ? profil.einstellungen.ziel_modus : STANDARD_MODUS;
@@ -807,6 +810,25 @@ export function tagesstand({ datum = isoDatum(), jetzt = new Date(), tag = {}, g
 export function kontextName(d = new Date()) {
   const h = d.getHours();
   return h < 11 ? 'Tagesstart' : h < 20 ? 'Zwischenstand' : 'Tagesbilanz';
+}
+
+/**
+ * Adventskalender-Punkt aktiv? Nur per Einstellung (einst.adventskalender === true).
+ * Altbestand: Profile ohne diese Einstellung mit Kurstart 25.11.2026 (Luis) behalten das bisherige Verhalten.
+ */
+export function adventAktiv(profil) {
+  const e = profil?.einstellungen?.adventskalender;
+  if (e === true || e === false) return e;
+  return String(profil?.kur_start || '').slice(0, 10) === '2026-11-25';
+}
+
+/** Name des KI-Assistenten für UI-Texte. Ohne Angabe (Altprofile) bleibt es "Claude". */
+export function kiName(einst) {
+  const a = einst?.ki_anbieter;
+  if (a === 'chatgpt') return 'ChatGPT';
+  if (a === 'gemini') return 'Gemini';
+  if (a === 'andere') return 'KI';
+  return 'Claude';
 }
 
 /** Adventskalender der Freundin (1.–24.12.): Morgenpunkt mit Türchen-Nummer, sonst null */

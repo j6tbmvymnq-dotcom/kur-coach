@@ -2,6 +2,7 @@
 import * as db from '../db.js';
 import { h, fehlerText } from './util.js';
 import { feld } from './sheet.js';
+import { istIOS } from '../plattform.js';
 
 export const keinAutoRender = true;
 
@@ -61,7 +62,7 @@ export async function render(el, params = {}) {
     btn.addEventListener('click', senden);
     inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') senden(); });
     box.replaceChildren(
-      h('p', null, 'Du bekommst eine Mail mit Anmelde-Link (öffnet Safari).'),
+      h('p', null, `Du bekommst eine Mail mit Anmelde-Link (öffnet ${istIOS() ? 'Safari' : 'den Browser'}).`),
       feld('E-Mail', inp), fb, btn,
       h('button', { type: 'button', class: 'btn', onclick: () => schrittPasswort(false) }, 'Zurück zu Passwort'));
   };
@@ -88,7 +89,8 @@ export async function render(el, params = {}) {
     inp.addEventListener('input', () => { if (inp.value.replace(/\D/g, '').length === 6) pruefen(); });
     box.replaceChildren(
       h('p', null, `Mail an ${email} gesendet.`),
-      h('p', { class: 'hinweis' }, 'In der App auf dem Home-Bildschirm bitte den Code aus der Mail eingeben. Der Link in der Mail öffnet nur Safari und meldet dort an.'),
+      h('p', { class: 'hinweis' }, istIOS() ? 'In der App auf dem Home-Bildschirm bitte den Code aus der Mail eingeben. Der Link in der Mail öffnet nur Safari und meldet dort an.'
+        : 'In der installierten App bitte den Code aus der Mail eingeben. Der Link in der Mail öffnet nur den Browser und meldet dort an.'),
       feld('Code aus der Mail', inp), fb, btn,
       h('button', { type: 'button', class: 'btn', onclick: schrittEmail }, 'Andere E-Mail oder neuer Code'));
   };
