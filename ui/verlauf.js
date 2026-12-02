@@ -60,7 +60,9 @@ async function lade() {
     katalog = u.map;
     hist = await gym.historieAlle(db);
   } catch { /* ohne Katalog keine Kraftkarte */ }
-  return { profil: profil || {}, tageswerte, mahlzeiten, messungen, trainings, termine, checks, katalog, hist };
+  let kz = new Map();
+  try { kz = gym.krafSlotsZuordnen(termine, await gym.rotationsTrainings(db), (await gym.ladeUebungen(db)).vorlagen, calc.isoDatum()); } catch { /* ohne Rotationsnamen: gespeicherte Titel */ }
+  return { profil: profil || {}, tageswerte, mahlzeiten, messungen, trainings, termine, checks, katalog, hist, kz };
 }
 
 // ---------------------------------------------------------------- Auswahl
@@ -566,7 +568,7 @@ function detail(datum) {
   // Termine, Checkliste
   teile.push(sek('Termine und Checkliste',
     t.termine.length ? h('ul', { class: 'd-liste' }, [...t.termine].sort((a, b) => String(a.start || '').localeCompare(String(b.start || ''))).map((x) => h('li', null,
-      h('span', { class: 'muted' }, x.start ? x.start.slice(0, 5) : ''), h('span', { class: 'd-text' }, x.titel || 'Termin', videoBlock(x)), h('span', { class: 'muted d-wert' }, x.ort || '')))) : h('p', { class: 'muted' }, 'Keine Termine'),
+      h('span', { class: 'muted' }, x.start ? x.start.slice(0, 5) : ''), h('span', { class: 'd-text' }, gym.anzeigeTitel(x, CTX.D.kz) || 'Termin', videoBlock(x)), h('span', { class: 'muted d-wert' }, x.ort || '')))) : h('p', { class: 'muted' }, 'Keine Termine'),
     zeile('Checkliste', t.checks ? `${t.checks} Punkte erledigt` : '–')));
 
   // Notiz, Stimmung

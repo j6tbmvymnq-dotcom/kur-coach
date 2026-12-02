@@ -1,7 +1,7 @@
 import { mergeKatalog, ueberschreibung, baueHistorie, historie, aufwaermModus, planAus, zeilen, vorschlagFuer,
   laufendesTraining, startTraining, beendeTraining, speichereSatz, zusammenfassung, trainingsText, bestwerteListe, zeitPhase, aufwaermSpec, pruefeGym, wendeGymAn,
   muskelnFuer, offenesFruehereTraining, dauerBisLetztemSatz, wochenVolumen, feedbackBereinigt, feedbackText, speichereFeedback, highlights, kurzText, sicherheitsZeile,
-  naechsteVorlageKey, rotationsTrainings, entwurfKompakt, entwurfAnwenden, entwurfSchreiben, entwurfLesen, entwurfLoeschen } from '../gym.js';
+  naechsteVorlageKey, rotationsTrainings, vorlageAusTitel, istKraftSlot, krafSlotsZuordnen, anzeigeTitel, kraftVerschieben, pruefeKraft, wendeKraftAn, wendeVerschiebungAn, setzeAusgesetzt, entwurfKompakt, entwurfAnwenden, entwurfSchreiben, entwurfLesen, entwurfLoeschen } from '../gym.js';
 
 function fakeDb(start = {}) {
   const t = { uebungen: [], trainings: [], saetze: [], profil: [], ...start };
@@ -28,6 +28,7 @@ const KAT = [
 ];
 const sz = (id, tr, u, typ, nr, g, w, rir, at) => ({ id, training_id: tr, uebung_id: u, typ, satz_nr: nr, gewicht: g, wdh: w, rir, erledigt_at: at });
 
+const tageZw = (a, b) => Math.round((Date.parse(b + 'T12:00:00Z') - Date.parse(a + 'T12:00:00Z')) / 86400000);
 export default async function (t) {
   t.gruppe('Gym: Katalog-Merge');
   const m = mergeKatalog(KAT, [{ id: 'a', name: 'A', einstellung: 'Sitz 4', schrittweite_kg: 2.5 }, { id: 'x', name: 'Eigene' }, { id: 'b', name: 'B', geloescht: true, einstellung: 'nein' }]);
@@ -303,5 +304,96 @@ export default async function (t) {
     entwurfSchreiben('k', drafts, st, 1000); entwurfLoeschen('k', st);
     t.gleich(entwurfLesen('k', st, 1000), {}, 'gelöscht');
     t.gleich(entwurfLesen('k', null), {}, 'ohne Speicher kein Fehler');
+  }
+  {
+    // Kraft-Slots folgen der Rotation
+    const V = { 'ok-a': { name: 'Oberkörper A' }, 'uk-a': { name: 'Unterkörper A' }, 'ok-b': { name: 'Oberkörper B' }, 'uk-b': { name: 'Unterkörper B' } };
+    const slot = (datum, start, titel = 'Krafttraining Oberkörper A', extra) => ({ id: `${datum}-${start.replace(':', '')}-kraft`, datum, start, ende: null, titel, kategorie: 'training', ...(extra ? { extra } : {}) });
+    const S = [['2026-12-02', '10:30'], ['2026-12-03', '11:00'], ['2026-12-05', '10:00'], ['2026-12-06', '10:00'], ['2026-12-08', '13:00'], ['2026-12-09', '10:30'], ['2026-12-11', '10:00'], ['2026-12-12', '10:00'], ['2026-12-14', '10:00'], ['2026-12-15', '10:00']];
+    const trn = (vorlage, datum) => ({ vorlage, datum, start: datum + 'T18:00:00', absolviert: true });
+    const erledigt = [trn('uk-b', '2026-11-30'), trn('ok-a', '2026-12-01')];
+    t.gleich(vorlageAusTitel('Krafttraining Unterkörper A', V), 'uk-a', 'Titel: Name mit Präfix');
+    t.gleich(vorlageAusTitel('unterkoerper b', V), 'uk-b', 'Titel: ohne Umlaute, klein');
+    t.gleich(vorlageAusTitel('Yoga', V), null, 'Titel ohne Vorlage');
+    t.gleich(istKraftSlot({ titel: 'Oberkörper A', kategorie: 'therapie' }, V), false, 'nur Kategorie training');
+    const namen = (map, termine) => termine.map((x) => map.get(x.id)?.name ?? '-');
+    {
+      const termine = S.map(([d, s]) => slot(d, s));
+      const m = krafSlotsZuordnen(termine, erledigt, V, '2026-12-02');
+      t.gleich(namen(m, termine), ['Unterkörper A', 'Oberkörper B', 'Unterkörper B', 'Oberkörper A', 'Unterkörper A', 'Oberkörper B', 'Unterkörper B', 'Oberkörper A', 'Unterkörper A', 'Oberkörper B'], 'ohne Aussetzen: 02.12. UK-A, danach durch');
+      t.gleich(anzeigeTitel(termine[0], m), 'Krafttraining Unterkörper A', 'Anzeigetitel');
+      t.gleich(anzeigeTitel({ id: 'x', titel: 'Yoga' }, m), 'Yoga', 'Fremder Termin unverändert');
+    }
+    {
+      const termine = S.map(([d, s], i) => slot(d, s, 'Krafttraining Oberkörper A', i === 0 ? { ausgesetzt: true } : undefined));
+      const m = krafSlotsZuordnen(termine, erledigt, V, '2026-12-02');
+      t.gleich(namen(m, termine).slice(1), ['Unterkörper A', 'Oberkörper B', 'Unterkörper B', 'Oberkörper A', 'Unterkörper A', 'Oberkörper B', 'Unterkörper B', 'Oberkörper A', 'Unterkörper A'], 'Slot 02.12. ausgesetzt: 03.12. UK-A ... 15.12. UK-A');
+      t.wahr(m.get(termine[0].id).ausgesetzt && m.get(termine[0].id).key === 'ok-a', 'ausgesetzter Slot behält Eigennamen, markiert');
+      const folge = termine.slice(1).map((x) => [x.datum, m.get(x.id).key.slice(0, 2)]);
+      let ok = true;
+      for (let i = 1; i < folge.length; i++) if (folge[i][1] === folge[i - 1][1] && tageZw(folge[i - 1][0], folge[i][0]) <= 1) ok = false;
+      t.wahr(ok, 'Muskelgruppen wechseln ab');
+    }
+    {
+      const termine = S.slice(0, 3).map(([d, s]) => slot(d, s));
+      const m = krafSlotsZuordnen(termine, [...erledigt, trn('uk-a', '2026-12-02')], V, '2026-12-02');
+      t.gleich(namen(m, termine), ['Unterkörper A', 'Oberkörper B', 'Unterkörper B'], 'heutiges Training absolviert: Slot erledigt, Folge richtig');
+      t.wahr(m.get(termine[0].id).erledigt, 'erledigt-Flag');
+      const m2 = krafSlotsZuordnen(termine, erledigt, V, '2026-12-03');
+      t.wahr(!m2.has(termine[0].id), 'Slot in der Vergangenheit nicht zugeordnet');
+      t.gleich(m2.get(termine[1].id).name, 'Unterkörper A', 'ab heute 03.12. UK-A');
+      t.gleich(krafSlotsZuordnen(termine, [], {}, '2026-12-02').size, 0, 'ohne Vorlagen leer');
+      t.gleich(krafSlotsZuordnen(termine, [], V, '2026-12-02').get(termine[0].id).name, 'Oberkörper A', 'ohne Historie: erste Vorlage');
+    }
+    {
+      const termine = [...S.map(([d, s]) => slot(d, s)),
+        { id: 'ried-1', datum: '2026-12-04', start: '10:00', ende: '11:30', titel: 'Spaziergang Wurzacher Ried', kategorie: 'bewegung' },
+        { id: 'moor', datum: '2026-12-03', start: '08:00', ende: '08:45', titel: 'Moorbad', kategorie: 'therapie' },
+        { id: 'geloescht', datum: '2026-12-04', start: '11:00', ende: '12:00', titel: 'Weg', kategorie: 'therapie', geloescht: true }];
+      const v = kraftVerschieben(termine, V, '2026-12-02', 1, { kurEnde: '2026-12-15' });
+      t.gleich(v.length, 10, 'alle 10 Slots');
+      t.gleich(v.map((x) => x.neu.datum), ['2026-12-03', '2026-12-04', '2026-12-06', '2026-12-07', '2026-12-09', '2026-12-10', '2026-12-12', '2026-12-13', '2026-12-15', '2026-12-16'], 'Daten +1 Tag');
+      t.gleich(v[1].neu.start, '11:00', 'Uhrzeit bleibt');
+      t.gleich(v[1].konflikte.map((k) => k.titel), ['Spaziergang Wurzacher Ried'], 'Überschneidung 04.12. erkannt (gelöschter ignoriert)');
+      t.gleich(v[0].konflikte, [], '03.12. 10:30 vs. Moorbad 08:00-08:45 keine Überschneidung');
+      t.gleich(v.map((x) => x.nachKurende), [false, false, false, false, false, false, false, false, false, true], 'Slot nach Kurende markiert');
+      t.gleich(kraftVerschieben(termine, V, '2026-12-05', 1).length, 8, 'ab 05.12.');
+      t.gleich(kraftVerschieben(termine, V, '2026-12-02', 1, { abStart: '11:00' }).length, 9, 'abStart schließt frühere Slots des Tages aus');
+      t.gleich(kraftVerschieben(termine, V, '2026-12-02', 0).length, 0, '0 Tage nichts');
+      t.gleich(kraftVerschieben(termine, V, '2026-12-02', -1)[1].neu.datum, '2026-12-02', '-1 Tag');
+      const sh = termine.map((x) => { const i = v.find((y) => y.id === x.id); return i ? { ...x, datum: i.neu.datum } : x; });
+      const m = krafSlotsZuordnen(sh, erledigt, V, '2026-12-02');
+      t.gleich(sh.filter((x) => m.has(x.id)).map((x) => m.get(x.id).name), ['Unterkörper A', 'Oberkörper B', 'Unterkörper B', 'Oberkörper A', 'Unterkörper A', 'Oberkörper B', 'Unterkörper B', 'Oberkörper A', 'Unterkörper A', 'Oberkörper B'], 'nach Verschieben: Rotation passt');
+    }
+    {
+      const termine = S.map(([d, s], i) => slot(d, s, 'Krafttraining Oberkörper A', i === 3 ? { ausgesetzt: true } : undefined));
+      const p = pruefeKraft({ aussetzen: ['2026-12-02-1030-kraft', '2026-12-05'], fortsetzen: '2026-12-06', verschieben_ab: '2026-12-08', tage: '1' }, termine, V, { kurEnde: '2026-12-15' });
+      t.gleich(p.aussetzen, ['2026-12-02-1030-kraft', '2026-12-05-1000-kraft'], 'aussetzen per id und per Datum');
+      t.gleich(p.fortsetzen, ['2026-12-06-1000-kraft'], 'fortsetzen per Datum');
+      t.gleich(p.verschiebung.length, 6, 'verschieben_ab 08.12.');
+      t.wahr(p.zeilen.some((z) => z.includes('08.12. 13:00 -> 09.12. 13:00')), 'Vorschau-Zeile');
+      t.wahr(p.warnungen.some((w) => w.includes('nach dem Kurende')), 'Kurende-Warnung');
+      const q = pruefeKraft({ aussetzen: ['gibt-es-nicht', '2026-12-06'], fortsetzen: ['2026-12-02-1030-kraft'], unfug: 1 }, termine, V);
+      t.gleich(q.aussetzen, [], 'unbekannte id und bereits ausgesetzter Slot: nichts');
+      t.gleich(q.warnungen.length >= 3, true, 'Warnungen für Unbekanntes');
+      t.gleich(pruefeKraft({ verschieben_ab: '2026-12-02', tage: 0 }, termine, V).verschiebung, [], 'tage 0 ignoriert');
+      t.gleich(pruefeKraft({ verschieben_ab: 'morgen' }, termine, V).verschiebung, [], 'ungültiges Datum');
+      t.gleich(pruefeKraft({ verschieben: { ab: '2026-12-14', tage: -1 } }, termine, V).verschiebung.map((x) => x.neu.datum), ['2026-12-13', '2026-12-14'], 'verschieben-Objekt, negativ');
+      t.gleich(pruefeKraft('x', termine, V).warnungen.length, 1, 'kein Objekt');
+    }
+    {
+      const dbx = fakeDb({ termine: [{ id: 'k1', datum: '2026-12-02', start: '10:30', titel: 'Krafttraining Oberkörper A', kategorie: 'training', ort: 'Studio', extra: { video: { url: 'https://youtu.be/x' } } }] });
+      await setzeAusgesetzt(dbx, 'k1', true);
+      t.gleich(dbx.t.termine[0].extra, { video: { url: 'https://youtu.be/x' }, ausgesetzt: true }, 'extra gemergt');
+      await setzeAusgesetzt(dbx, 'k1', false);
+      t.gleich(dbx.t.termine[0].extra, { video: { url: 'https://youtu.be/x' } }, 'fortsetzen entfernt nur das Flag');
+      const items = kraftVerschieben(dbx.t.termine, V, '2026-12-02', 1);
+      await wendeVerschiebungAn(dbx, items);
+      t.gleich([dbx.t.termine[0].datum, dbx.t.termine[0].ort, dbx.t.termine[0].id], ['2026-12-03', 'Studio', 'k1'], 'nur datum geändert');
+      await wendeVerschiebungAn(dbx, items, true);
+      t.gleich(dbx.t.termine[0].datum, '2026-12-02', 'Rückgängig stellt Datum her');
+      t.gleich(await wendeKraftAn(dbx, pruefeKraft({ aussetzen: 'k1' }, dbx.t.termine, V)), 1, 'wendeKraftAn');
+      t.wahr(dbx.t.termine[0].extra.ausgesetzt === true, 'ausgesetzt gesetzt');
+    }
   }
 }

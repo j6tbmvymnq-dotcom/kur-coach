@@ -696,3 +696,9 @@ body.im-training .toast { bottom: calc(var(--sa-bottom) + 100px); }
 .termin-video-knopf { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 18px; border-radius: 12px; background: var(--accent); color: #fff; font-weight: 600; font-size: 16px; text-decoration: none; }
 .termin-video-knopf:active { opacity: .85; }
 .termin-video-info { color: var(--muted); font-size: 14px; }
+
+/* Krafttraining aussetzen/verschieben */
+.zeit-eintrag.ausgesetzt .zeit-text strong, .d-liste li.ausgesetzt .d-text { text-decoration: line-through; opacity: .7; }
+.kraft-knopf { margin-top: 8px; min-height: 44px; }
+.kraft-sheet { display: flex; flex-direction: column; gap: 12px; }
+.kraft-vorschau li { flex-wrap: wrap; }

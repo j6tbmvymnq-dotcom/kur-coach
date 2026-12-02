@@ -70,7 +70,7 @@ export function parseKurlog(text) {
   let m;
   while ((m = re.exec(t)) !== null) treffer.push(m.index + m[0].length);
   // Ohne Kopfzeile: reines JSON mit bekannten Listen akzeptieren (Claude lässt „KURLOG v1“ manchmal weg)
-  if (!treffer.length && /"(mahlzeiten|messungen|trainings|termine|schritte|tag|plan|loeschen|gym)"\s*:/.test(t2)) {
+  if (!treffer.length && /"(mahlzeiten|messungen|trainings|termine|schritte|tag|plan|loeschen|gym|kraft)"\s*:/.test(t2)) {
     const i = t2.indexOf('{');
     if (i >= 0) treffer.push(i);
   }
@@ -311,6 +311,7 @@ export function normalisiere(daten) {
     for (const k of Object.keys(d.gym)) if (!bekannt.includes(k)) warn(`gym: unbekannter Schlüssel „${k}“ ignoriert`);
     out.gym = d.gym; // wird in der Oberfläche gegen den Katalog geprüft (gym.pruefeGym)
   }
+  if (istObj(d.kraft)) out.kraft = d.kraft; // wird in der Oberfläche gegen die Termine geprüft (gym.pruefeKraft)
   // loeschen: { termine: ['id', ...], mahlzeiten: [...], trainings: [...], messungen: [...] } -> weich löschen
   if (istObj(d.loeschen)) {
     const del = {};
@@ -338,11 +339,14 @@ export function vorschauText(norm) {
   if (norm?.plan) { teile.push('Planänderung'); summe += 1; }
   const gymZeilen = norm?.gymGeprueft?.zeilen;
   if (norm?.gym && !gymZeilen) { teile.push('Gym-Einstellungen'); summe += 1; }
-  const mitGym = (t) => (gymZeilen?.length ? [t, ...gymZeilen].join('\n') : t);
+  const kraftZeilen = norm?.kraftGeprueft?.zeilen;
+  if (norm?.kraft && !kraftZeilen) { teile.push('Krafttraining-Änderung'); summe += 1; }
+  const zusatz = [...(gymZeilen || []), ...(kraftZeilen || [])];
+  const mitGym = (t) => (zusatz.length ? [t, ...zusatz].join('\n') : t);
   const nDel = Object.values(norm?.loeschen || {}).reduce((a, l) => a + l.length, 0);
   if (!teile.length && nDel) return mitGym(`${nDel} ${nDel === 1 ? 'Eintrag wird' : 'Einträge werden'} gelöscht`);
   if (nDel) return mitGym(`${teile.join(', ')} ${summe === 1 ? 'wird' : 'werden'} übernommen, ${nDel} gelöscht`);
-  if (!teile.length) return gymZeilen?.length ? gymZeilen.join('\n') : 'Nichts zu übernehmen';
+  if (!teile.length) return zusatz.length ? zusatz.join('\n') : 'Nichts zu übernehmen';
   return mitGym(`${teile.join(', ')} ${summe === 1 ? 'wird' : 'werden'} übernommen`);
 }
 
@@ -459,11 +463,16 @@ export function kurkontext(s = {}) {
   // Termine mit id in eckigen Klammern -> der Projekt-Chat kann sie per id ersetzen oder löschen
   const planZeile = (liste) => {
     const p = Array.isArray(liste) ? liste.filter(x => x && (x.start || x.titel)) : [];
-    return p.length ? p.map(x => `${fehlt(x.start) ? '–' : String(x.start).slice(0, 5)} ${txtOderStrich(x.titel)}${x.id ? ` [${x.id}]` : ''}${x.video ? (x.video.min ? ` [Video ${ganz(x.video.min)} min]` : ' [Video]') : ''}`).join(' | ') : '–';
+    return p.length ? p.map(x => `${fehlt(x.start) ? '–' : String(x.start).slice(0, 5)} ${txtOderStrich(x.titel)}${x.id ? ` [${x.id}]` : ''}${x.ausgesetzt ? ' [ausgesetzt]' : ''}${x.video ? (x.video.min ? ` [Video ${ganz(x.video.min)} min]` : ' [Video]') : ''}`).join(' | ') : '–';
   };
   zeilen.push(`plan_heute: ${planZeile(s.plan)}`);
   if (s.planMorgen !== undefined) zeilen.push(`plan_morgen: ${planZeile(s.planMorgen)}`);
   zeilen.push(...jetztZeilen(s.jetzt, s));
+  // Kraft-Slots (Name nach Rotation berechnet) bis Kurende: der Coach schiebt sie nur per KURLOG "kraft", nie per Umbenennen
+  const ks = Array.isArray(s.kraftSlots) ? s.kraftSlots.filter((k) => k && k.datum && k.name) : [];
+  if (ks.length) {
+    zeilen.push(`kraft_slots: ${ks.map((k) => `${String(k.datum).slice(8, 10)}.${String(k.datum).slice(5, 7)}. ${fehlt(k.start) ? '–' : String(k.start).slice(0, 5)} ${k.name}${k.ausgesetzt ? ' (ausgesetzt)' : ''}${k.id ? ` [${k.id}]` : ''}`).join('; ')}`);
+  }
   const u = s.umfaenge;
   if (u && ['schulter', 'brust', 'taille', 'arm'].some(k => !fehlt(u[k]))) {
     const vh = !fehlt(u.verhaeltnis) ? ` | schulter/taille ${dez(u.verhaeltnis, 2)}` : '';

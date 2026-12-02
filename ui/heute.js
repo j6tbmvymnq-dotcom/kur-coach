@@ -4,9 +4,9 @@ import * as gym from '../gym.js';
 import { icon } from './icons.js';
 import { ki } from '../plattform.js';
 import { h, zf, minZuHhmm, hhmm, toast, fehlerText } from './util.js';
-import { ladeTag, slotStarts, zuWenigWarnung, ZIEL_TRAINING_MIN, naechsteVorlage, starteVorlage } from './daten.js';
+import { ladeTag, slotStarts, zuWenigWarnung, ZIEL_TRAINING_MIN, naechsteVorlage, starteVorlage, ladeKraft } from './daten.js';
 import * as db from '../db.js';
-import { schritteSheet, wiegenSheet, kurlogSheet, tagesstartKopieren, mahlzeitSheet, checkinSheet, sheet, fuss, feld, zahlInput } from './sheet.js';
+import { kraftSheet, schritteSheet, wiegenSheet, kurlogSheet, tagesstartKopieren, mahlzeitSheet, checkinSheet, sheet, fuss, feld, zahlInput } from './sheet.js';
 import * as freizeit from './freizeit.js';
 import { nachKurKarte } from './nachkur.js';
 import { videoAusTermin } from '../kurlog.js';
@@ -45,14 +45,23 @@ export function videoBlock(t) {
   return h('div', { class: 'termin-video' }, a, info ? h('small', { class: 'termin-video-info' }, info) : null);
 }
 
-function zeitleiste(d, starts) {
+/** Kraft-Slot: Anzeigetitel nach Rotation, Zustand und Knopf zum Aussetzen/Verschieben */
+function kraftInfo(t, K) {
+  const z = K?.map.get(t.id);
+  if (!z) return { titel: t.titel, aus: false, knopf: null };
+  const knopf = z.erledigt ? null : h('button', { type: 'button', class: 'btn klein kraft-knopf', onclick: () => kraftSheet(t, K) }, z.ausgesetzt ? 'Ausgesetzt – ändern' : 'Aussetzen / verschieben');
+  return { titel: gym.anzeigeTitel(t, K.map), aus: z.ausgesetzt, knopf };
+}
+
+function zeitleiste(d, starts, K) {
   const jetzt = new Date();
   const nowMin = jetzt.getHours() * 60 + jetzt.getMinutes();
   const eintraege = [];
   for (const t of d.termine) {
     // geplantes Training grün, Therapie/Arzt/Kurs grau
     const art = t.kategorie === 'training' || t.kategorie === 'bewegung' ? 'training' : 'termin';
-    eintraege.push({ min: calc.zeitZuMin(t.start), art, titel: t.titel, sub: [t.ende ? `bis ${t.ende.slice(0, 5)}` : null, t.ort].filter(Boolean).join(' · '), zeit: t.start?.slice(0, 5), video: videoBlock(t) });
+    const ki2 = kraftInfo(t, K);
+    eintraege.push({ min: calc.zeitZuMin(t.start), art, titel: ki2.titel, aus: ki2.aus, knopf: ki2.knopf, sub: [ki2.aus ? 'ausgesetzt, Rest rückt nach' : null, t.ende ? `bis ${t.ende.slice(0, 5)}` : null, t.ort].filter(Boolean).join(' · '), zeit: t.start?.slice(0, 5), video: videoBlock(t) });
   }
   for (const t of d.trainings) {
     let min = null, zeit = null;
@@ -70,9 +79,9 @@ function zeitleiste(d, starts) {
   if (!eintraege.length) return h('p', { class: 'leer' }, 'Heute ist noch nichts eingetragen.');
   return h('ul', { class: 'zeit' }, eintraege.map((e) => {
     const inh = [h('span', { class: 'zeit-uhr' }, e.zeit || ''), h('span', { class: 'zeit-punkt' }),
-      h('span', { class: 'zeit-text' }, h('strong', null, e.titel), e.sub ? h('small', null, e.sub) : null, e.video || null)];
+      h('span', { class: 'zeit-text' }, h('strong', null, e.titel), e.sub ? h('small', null, e.sub) : null, e.video || null, e.knopf || null)];
     const vorbei = e.min != null && e.min < nowMin && e.art !== 'slot';
-    return h('li', { class: `zeit-eintrag ${e.art}` + (vorbei ? ' vorbei' : '') },
+    return h('li', { class: `zeit-eintrag ${e.art}` + (vorbei ? ' vorbei' : '') + (e.aus ? ' ausgesetzt' : '') },
       e.href ? h('a', { href: e.href, class: 'zeit-zeile' }, inh) : h('div', { class: 'zeit-zeile' }, inh));
   }));
 }
@@ -130,7 +139,7 @@ function naechsterTerminZeile(d, starts) {
 }
 
 // Ausblick: Termine des nächsten Tages (Therapieplan + geplantes Training); bei leerem Plan keine Karte
-async function morgenKarte(d) {
+async function morgenKarte(d, K) {
   const morgen = calc.addTage(d.datum, 1);
   const kt = calc.kurTag(d.profil?.kur_start, morgen, d.profil?.kur_tage || 21);
   if (d.profil?.kur_start && kt.status === 'vorbei') return null;
@@ -142,15 +151,16 @@ async function morgenKarte(d) {
   const titel = 'Morgen' + (kt?.status === 'laeuft' ? ` · Tag ${kt.tag}` : '') + ` · ${datumText}`;
   const inhalt = h('ul', { class: 'zeit' }, termine.map((t) => {
     const art = t.kategorie === 'training' || t.kategorie === 'bewegung' ? 'training' : 'termin';
-    const sub = [t.ende ? `bis ${t.ende.slice(0, 5)}` : null, t.ort].filter(Boolean).join(' · ');
-    return h('li', { class: `zeit-eintrag ${art}` }, h('div', { class: 'zeit-zeile' },
+    const ki2 = kraftInfo(t, K);
+    const sub = [ki2.aus ? 'ausgesetzt, Rest rückt nach' : null, t.ende ? `bis ${t.ende.slice(0, 5)}` : null, t.ort].filter(Boolean).join(' · ');
+    return h('li', { class: `zeit-eintrag ${art}` + (ki2.aus ? ' ausgesetzt' : '') }, h('div', { class: 'zeit-zeile' },
       h('span', { class: 'zeit-uhr' }, t.start?.slice(0, 5) || ''), h('span', { class: 'zeit-punkt' }),
-      h('span', { class: 'zeit-text' }, h('strong', null, t.titel || 'Termin'), sub ? h('small', null, sub) : null, videoBlock(t))));
+      h('span', { class: 'zeit-text' }, h('strong', null, ki2.titel || 'Termin'), sub ? h('small', null, sub) : null, videoBlock(t), ki2.knopf)));
   }));
-  // Krafttag laut Plan: tatsächlich folgt das nächste Training der Rotation (auch wenn heute eines vorgezogen wurde)
+  // Hinweis nur, wenn morgen ein Training ohne Rotationsnamen steht (Kraft-Slots heißen schon richtig)
   let rot = null;
   try {
-    if (termine.some((t) => t.kategorie === 'training')) {
+    if (termine.some((t) => t.kategorie === 'training') && !termine.some((t) => K?.map.has(t.id))) {
       const k = await gym.ladeUebungen(db);
       const key = gym.naechsteVorlageKey(Object.keys(k.vorlagen), await gym.rotationsTrainings(db), morgen);
       if (key) rot = h('p', { class: 'muted klein-text' }, `Nächstes Krafttraining nach Rotation: ${k.vorlagen[key].name}`);
@@ -188,6 +198,8 @@ export async function render(el) {
 
   let nv = null;
   try { nv = await naechsteVorlage(); } catch { nv = null; }
+  let K = null;
+  try { K = await ladeKraft(d.datum); } catch { K = null; }
 
   const kcalRest = kcalZiel != null ? kcalZiel - summe.kcal : null;
   const hinweise = [];
@@ -238,9 +250,9 @@ export async function render(el) {
     rechts.append(h('button', { type: 'button', class: 'karte checkin-karte', onclick: () => checkinSheet() },
       h('span', { html: icon('check', 24) }), h('span', { class: 'checkin-text' }, h('strong', null, 'Abend-Check-in'), h('small', { class: 'muted' }, 'Stimmung, Energie, Hunger – 30 Sekunden'))));
   }
-  rechts.append(h('div', { class: 'karte' }, h('h2', { class: 'klein-titel' }, 'Zeitleiste heute'), zeitleiste(d, starts)));
+  rechts.append(h('div', { class: 'karte' }, h('h2', { class: 'klein-titel' }, 'Zeitleiste heute'), zeitleiste(d, starts, K)));
 
-  try { const m = await morgenKarte(d); if (m) rechts.append(m); } catch { /* Ausblick optional */ }
+  try { const m = await morgenKarte(d, K); if (m) rechts.append(m); } catch { /* Ausblick optional */ }
 
   try { const nk = await nachKurKarte(d); if (nk) rechts.append(nk); } catch { /* optional */ }
 

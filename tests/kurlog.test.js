@@ -212,4 +212,21 @@ export default function (t) {
   t.wahr(kv.includes('plan_heute: 07:00 Yoga [a] [Video 25 min] | 08:00 Frühstück [b]'), 'kurkontext: Video-Marker nur beim Termin mit Video');
   t.wahr(kv.includes('plan_morgen: 07:00 Y2 [Video]'), 'kurkontext: Video ohne Minuten');
 
+  // Krafttraining: KURLOG "kraft" + KURKONTEXT kraft_slots
+  {
+    const r = parseKurlog('{"kraft": {"aussetzen": "2026-12-02", "verschieben_ab": "2026-12-03", "tage": 1}}');
+    t.wahr(r.ok, 'kraft: ohne Kopfzeile erkannt');
+    const nk = normalisiere(r.daten);
+    t.gleich(nk.kraft.aussetzen, '2026-12-02', 'kraft: normalisiert');
+    t.gleich(vorschauText(nk), 'Krafttraining-Änderung wird übernommen', 'kraft: Vorschau ohne Prüfung');
+    const vz = vorschauText({ kraft: {}, kraftGeprueft: { zeilen: ['Krafttraining aussetzen: 02.12. 10:30'] }, termine: [{}] });
+    t.wahr(vz.includes('1 Termin') && vz.includes('Krafttraining aussetzen: 02.12. 10:30'), 'kraft: Vorschau mit Zeilen');
+    t.gleich(vorschauText({ kraft: {}, kraftGeprueft: { zeilen: ['Zeile'] } }), 'Zeile', 'kraft: nur Zeilen');
+    const kx = kurkontext({ tag: 2, kurTage: 21, datum: '2026-12-02', profil: {}, ziele: {},
+      plan: [{ id: 'k1', start: '10:30', titel: 'Krafttraining Oberkörper A', ausgesetzt: true }],
+      kraftSlots: [{ id: 'k1', datum: '2026-12-02', start: '10:30', name: 'Oberkörper A', ausgesetzt: true }, { id: 'k2', datum: '2026-12-03', start: '11:00:00', name: 'Unterkörper A' }] });
+    t.wahr(kx.includes('10:30 Krafttraining Oberkörper A [k1] [ausgesetzt]'), 'kurkontext: ausgesetzt markiert');
+    t.wahr(kx.includes('kraft_slots: 02.12. 10:30 Oberkörper A (ausgesetzt) [k1]; 03.12. 11:00 Unterkörper A [k2]'), 'kurkontext: kraft_slots-Zeile');
+    t.wahr(!kurkontext({ tag: 1, kurTage: 21, datum: '2026-12-01', profil: {}, ziele: {} }).includes('kraft_slots'), 'kurkontext: ohne Slots keine Zeile');
+  }
 }

@@ -2,7 +2,7 @@
 import * as db from '../db.js';
 import * as calc from '../calc.js';
 import { parseKurlog, normalisiere, vorschauText, uebernehmen } from '../kurlog.js';
-import { baueKurkontext } from './daten.js';
+import { baueKurkontext, ladeKraft } from './daten.js';
 import * as gym from '../gym.js';
 import { pruefePlan, speicherePlan } from '../plan.js';
 import { icon } from './icons.js';
@@ -236,6 +236,13 @@ export function kurlogSheet() {
           warn.push(...norm.gymGeprueft.warnungen);
         } catch (e) { zeigeFehler(fb, 'gym-Block konnte nicht geprüft werden: ' + fehlerText(e)); norm = null; return; }
       }
+      if (norm.kraft) {
+        try {
+          const K = await ladeKraft();
+          norm.kraftGeprueft = gym.pruefeKraft(norm.kraft, K.termine, K.vorlagen, { kurEnde: K.kurEnde });
+          warn.push(...norm.kraftGeprueft.warnungen);
+        } catch (e) { zeigeFehler(fb, 'kraft-Block konnte nicht geprüft werden: ' + fehlerText(e)); norm = null; return; }
+      }
       vorschau.replaceChildren(
         h('pre', { class: 'vorschau-text' }, vorschauText(norm)),
         ...planTeile,
@@ -250,6 +257,7 @@ export function kurlogSheet() {
         await uebernehmen(norm, db);
         if (norm.planGeprueft) await speicherePlan(norm.planGeprueft, db);
         if (norm.gymGeprueft) await gym.wendeGymAn(db, norm.gymGeprueft);
+        if (norm.kraftGeprueft) await gym.wendeKraftAn(db, norm.kraftGeprueft);
         toast(norm.planGeprueft ? 'KURLOG und Plan übernommen' : 'KURLOG übernommen');
         close();
       } catch (e) {
@@ -393,5 +401,109 @@ export async function tagesstartKopieren() {
     const ta = h('textarea', { rows: '12', readonly: true, class: 'kurlog-ta', value: text });
     body.append(h('p', { class: 'sheet-text' }, 'Automatisches Kopieren wurde vom Browser blockiert. Text markieren und kopieren:'), ta);
     setTimeout(() => { ta.focus(); ta.select(); }, 80);
+  });
+}
+
+// ---------------------------------------------------------------- Krafttraining: aussetzen / verschieben
+const neuZeichnen = () => window.dispatchEvent(new HashChangeEvent('hashchange'));
+const ddmmText = (iso) => `${String(iso).slice(8, 10)}.${String(iso).slice(5, 7)}.`;
+
+/**
+ * Sheet für einen Kraft-Slot (Termin). K = Ergebnis von daten.ladeKraft().
+ * Aktionen: Aussetzen (Rest rückt nach) / Fortsetzen, Ab hier alle Krafttrainings um 1 Tag verschieben (mit Vorschau), 1 Tag vor.
+ */
+export function kraftSheet(t, K) {
+  const z = K.map.get(t.id);
+  const titel = gym.anzeigeTitel(t, K.map) || t.titel || 'Krafttraining';
+  sheet('Krafttraining', (body, close) => {
+    const kopf = h('div', null,
+      h('p', { class: 'sheet-text' }, h('strong', null, titel)),
+      h('p', { class: 'muted' }, `${ddmmText(t.datum)} ${String(t.start || '').slice(0, 5)}${z?.ausgesetzt ? ' · ausgesetzt' : z?.erledigt ? ' · erledigt' : ''}`));
+    const fb = fehlerBox();
+    const inhalt = h('div', { class: 'kraft-sheet' });
+    body.append(kopf, inhalt, fb);
+
+    const uebersicht = () => {
+      const naechste = K.termine.filter((x) => gym.istKraftSlot(x, K.vorlagen) && String(x.datum) >= K.heute && !K.map.get(x.id)?.erledigt)
+        .sort((a, b) => String(a.datum).localeCompare(String(b.datum)) || String(a.start || '').localeCompare(String(b.start || '')));
+      if (!naechste.length) return null;
+      return h('div', null, h('p', { class: 'muted klein-text' }, 'Kommende Kraft-Slots'),
+        h('ul', { class: 'd-liste' }, naechste.map((x) => {
+          const m = K.map.get(x.id);
+          return h('li', { class: m?.ausgesetzt ? 'ausgesetzt' : '' }, h('span', { class: 'muted' }, `${ddmmText(x.datum)} ${String(x.start || '').slice(0, 5)}`),
+            h('span', { class: 'd-text' }, m?.name || x.titel), m?.ausgesetzt ? h('span', { class: 'muted d-wert' }, 'ausgesetzt') : null);
+        })));
+    };
+
+    const hauptansicht = () => {
+      zeigeFehler(fb, '');
+      const kinder = [];
+      const aktiv = String(t.datum) >= K.heute && !z?.erledigt;
+      if (aktiv) {
+        if (z?.ausgesetzt) {
+          kinder.push(h('p', { class: 'muted' }, 'Dieser Slot wird übersprungen, die folgenden Trainings sind nachgerückt.'),
+            h('button', { type: 'button', class: 'btn gross', onclick: async (e) => {
+              e.currentTarget.disabled = true;
+              try { await gym.setzeAusgesetzt(db, t.id, false); toast('Slot ist wieder aktiv'); close(); neuZeichnen(); } catch (err) { e.currentTarget.disabled = false; zeigeFehler(fb, 'Fehlgeschlagen: ' + fehlerText(err)); }
+            } }, 'Rückgängig: Slot wieder aktivieren'));
+        } else {
+          kinder.push(h('button', { type: 'button', class: 'btn gross', onclick: async () => {
+            const ok = await bestaetigen('Training aussetzen?', `${titel} am ${ddmmText(t.datum)} fällt aus. Alle folgenden Krafttrainings rücken in den nächsten Slot (Rotation). Du kannst das jederzeit rückgängig machen.`, 'Aussetzen');
+            if (!ok) return;
+            try { await gym.setzeAusgesetzt(db, t.id, true); toast('Ausgesetzt, Rest rückt nach'); close(); neuZeichnen(); } catch (err) { zeigeFehler(fb, 'Fehlgeschlagen: ' + fehlerText(err)); }
+          } }, 'Aussetzen – Rest rückt nach'));
+        }
+      }
+      if (String(t.datum) >= K.heute) {
+        kinder.push(
+          h('button', { type: 'button', class: 'btn gross', onclick: () => vorschau(1) }, h('span', { html: icon('right', 22) }), ' Ab hier alle Krafttrainings um 1 Tag verschieben'),
+          h('button', { type: 'button', class: 'btn', onclick: () => vorschau(-1) }, h('span', { html: icon('left', 22) }), ' Ab hier alle 1 Tag früher'));
+      }
+      kinder.push(uebersicht());
+      inhalt.replaceChildren(...kinder.filter(Boolean));
+    };
+
+    const vorschau = (tage) => {
+      const items = gym.kraftVerschieben(K.termine, K.vorlagen, t.datum, tage, { abStart: t.start, kurEnde: K.kurEnde });
+      if (!items.length) { zeigeFehler(fb, 'Keine Krafttrainings zum Verschieben gefunden.'); return; }
+      const nk = items.filter((i) => i.konflikte.length).length;
+      const nachEnde = items.some((i) => i.nachKurende);
+      const heuteDavor = tage < 0 && items.some((i) => i.neu.datum < K.heute);
+      const liste = h('ul', { class: 'd-liste kraft-vorschau' }, items.map((i) => h('li', null,
+        h('span', { class: 'd-text' }, `${ddmmText(i.alt.datum)} ${String(i.alt.start || '').slice(0, 5)} → ${ddmmText(i.neu.datum)} ${String(i.neu.start || '').slice(0, 5)}`),
+        i.konflikte.length ? h('span', { class: 'warnung' }, h('span', { html: icon('alert', 18) }), ` Überschneidung: ${i.konflikte.map((x) => `${x.titel} ${x.start}${x.ende ? '–' + x.ende : ''}`).join(', ')}`) : null,
+        i.nachKurende ? h('span', { class: 'warnung' }, h('span', { html: icon('alert', 18) }), ' Nach dem Kurende') : null)));
+      const bestaetigt = async (btn) => {
+        btn.disabled = true;
+        try {
+          await gym.wendeVerschiebungAn(db, items);
+          neuZeichnen();
+          fertig(items);
+        } catch (err) { btn.disabled = false; zeigeFehler(fb, 'Verschieben fehlgeschlagen: ' + fehlerText(err)); }
+      };
+      inhalt.replaceChildren(...[
+        h('p', { class: 'sheet-text' }, `${items.length} Krafttraining${items.length === 1 ? '' : 's'} ${Math.abs(tage) === 1 ? (tage > 0 ? 'um 1 Tag nach hinten' : 'um 1 Tag nach vorn') : `um ${tage} Tage`}. Die Namen richten sich danach automatisch nach der Rotation.`),
+        liste,
+        nk ? h('p', { class: 'warnung' }, h('span', { html: icon('alert', 18) }), ` ${nk} Überschneidung${nk === 1 ? '' : 'en'} mit anderen Terminen. Du kannst trotzdem verschieben.`) : null,
+        nachEnde ? h('p', { class: 'warnung' }, h('span', { html: icon('alert', 18) }), ' Mindestens ein Training läge nach dem Kurende. Trotzdem möglich.') : null,
+        heuteDavor ? h('p', { class: 'warnung' }, h('span', { html: icon('alert', 18) }), ' Mindestens ein Training läge in der Vergangenheit.') : null,
+        h('div', { class: 'btn-reihe' },
+          h('button', { type: 'button', class: 'btn', onclick: hauptansicht }, 'Abbrechen'),
+          h('button', { type: 'button', class: 'btn primaer', onclick: (e) => bestaetigt(e.currentTarget) }, 'Verschieben')),
+      ].filter(Boolean));
+    };
+
+    const fertig = (items) => {
+      inhalt.replaceChildren(
+        h('p', { class: 'sheet-text' }, `${items.length} Krafttraining${items.length === 1 ? '' : 's'} verschoben.`),
+        h('div', { class: 'btn-reihe' },
+          h('button', { type: 'button', class: 'btn', onclick: async (e) => {
+            e.currentTarget.disabled = true;
+            try { await gym.wendeVerschiebungAn(db, items, true); toast('Verschieben rückgängig gemacht'); close(); neuZeichnen(); } catch (err) { e.currentTarget.disabled = false; zeigeFehler(fb, 'Rückgängig fehlgeschlagen: ' + fehlerText(err)); }
+          } }, 'Rückgängig'),
+          h('button', { type: 'button', class: 'btn primaer', onclick: close }, 'Fertig')));
+    };
+
+    hauptansicht();
   });
 }

@@ -184,6 +184,15 @@ export async function ladeLetzteEinheit(d) {
   } catch { return null; }
 }
 
+/** Kraft-Slots (Termine mit Rotationsname) samt berechnetem Namen je Slot; Fehler -> leere Zuordnung */
+export async function ladeKraft(heute = calc.isoDatum()) {
+  const [termine, trs, k, profil] = await Promise.all([db.all('termine'), gym.rotationsTrainings(db), gym.ladeUebungen(db), db.get('profil', 'me')]);
+  const vorlagen = k.vorlagen || {};
+  const map = gym.krafSlotsZuordnen(termine, trs, vorlagen, heute);
+  const kurEnde = profil?.kur_start ? calc.addTage(profil.kur_start, (profil.kur_tage || 21) - 1) : null;
+  return { termine, vorlagen, map, kurEnde, heute };
+}
+
 /** KURKONTEXT-Text für den Tagesstart */
 export async function baueKurkontext() {
   const d = await ladeTag();
@@ -203,6 +212,12 @@ export async function baueKurkontext() {
   if (!d.messung) hinweise.push('Noch kein Gewicht erfasst – Kalorienziel kann nicht berechnet werden.');
   if (await zuWenigWarnung(d)) hinweise.push('Seit zwei Tagen mehr als 1.000 kcal unter dem Ziel.');
   if (d.tag.schritte == null) hinweise.push('Für heute sind noch keine Schritte eingetragen.');
+  let K = null;
+  try { K = await ladeKraft(d.datum); } catch { K = null; }
+  const planEintrag = (t) => ({ id: t.id, start: t.start, titel: gym.anzeigeTitel(t, K?.map), video: videoAusTermin(t), ausgesetzt: !!K?.map.get(t.id)?.ausgesetzt });
+  const kraftSlots = K ? K.termine.filter((t) => K.map.has(t.id) && !K.map.get(t.id).erledigt && String(t.datum) >= d.datum)
+    .sort((a, b) => String(a.datum).localeCompare(String(b.datum)) || String(a.start || '').localeCompare(String(b.start || '')))
+    .map((t) => ({ id: t.id, datum: t.datum, start: t.start, name: K.map.get(t.id).name, ausgesetzt: K.map.get(t.id).ausgesetzt })) : [];
   const s = {
     tag: d.kurtag.tag, kurTage: d.profil?.kur_tage || 21, datum: d.datum,
     profil: {
@@ -221,8 +236,9 @@ export async function baueKurkontext() {
       gewichtVon: reihe[0]?.gewicht ?? null, gewichtBis: reihe.at(-1)?.gewicht ?? null,
       kfaVon: mitKfa[0]?.kfa ?? null, kfaBis: mitKfa.at(-1)?.kfa ?? null,
     },
-    plan: d.termine.map((t) => ({ id: t.id, start: t.start, titel: t.titel, video: videoAusTermin(t) })),
-    planMorgen: tmM.sort((a, b) => (a.start || '').localeCompare(b.start || '')).map((t) => ({ id: t.id, start: t.start, titel: t.titel, video: videoAusTermin(t) })),
+    plan: d.termine.map(planEintrag),
+    planMorgen: tmM.sort((a, b) => (a.start || '').localeCompare(b.start || '')).map(planEintrag),
+    kraftSlots,
     readiness: readinessKurz(d.readiness),
     umfaenge: umf,
     woche: await ladeWochenbericht(d),

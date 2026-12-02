@@ -749,3 +749,164 @@ export async function rotationsTrainings(db) {
   const mitSatz = new Set(saetze.map((s) => s.training_id));
   return trs.map((t) => ({ vorlage: t.vorlage, start: t.start, datum: t.datum, absolviert: !!(t.ende || t.minuten != null || mitSatz.has(t.id)) }));
 }
+
+// ---------------------------------------------------------------- Kraft-Slots (Termine) folgen der Rotation
+const normName = (s) => String(s ?? '').toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, ' ').trim();
+const ddmm = (d) => `${String(d || '').slice(8, 10)}.${String(d || '').slice(5, 7)}.`;
+const slotMin = (t) => calc.zeitZuMin(String(t?.start || '').slice(0, 5));
+const slotSort = (a, b) => String(a.datum).localeCompare(String(b.datum)) || String(a.start || '').localeCompare(String(b.start || ''));
+
+/** Vorlagen-Key, den der Titel eines Termins nennt (Name aus den Vorlagen, tolerant gegen Präfix „Krafttraining“); sonst null */
+export function vorlageAusTitel(titel, vorlagen = {}) {
+  const t = ` ${normName(titel)} `;
+  let best = null, len = 0;
+  for (const [k, v] of Object.entries(vorlagen || {})) {
+    for (const n of [normName(v?.name), normName(k)]) {
+      if (n && t.includes(` ${n} `) && n.length > len) { best = k; len = n.length; }
+    }
+  }
+  return best;
+}
+
+/** Kraft-Slot = Termin der Kategorie 'training', dessen Titel eine Rotationsvorlage nennt */
+export const istKraftSlot = (t, vorlagen = {}) => !!t && !t.geloescht && t.kategorie === 'training' && vorlageAusTitel(t.titel, vorlagen) != null;
+export const istAusgesetzt = (t) => t?.extra?.ausgesetzt === true;
+
+/**
+ * Berechnet für alle Kraft-Slots ab `heute` den Vorlagennamen nach Rotation (nur Anzeige, gespeicherter Titel bleibt).
+ * Start = zuletzt absolviertes Training; ausgesetzte Slots werden übersprungen; ein Tag mit absolviertem Krafttraining gilt als erledigt.
+ * vorlagen: { key: { name } }; trainings: wie naechsteVorlageKey. -> Map terminId -> { key, name, titel, ausgesetzt, erledigt }
+ */
+export function krafSlotsZuordnen(termine = [], trainings = [], vorlagen = {}, heute = calc.isoDatum()) {
+  const keys = Object.keys(vorlagen || {});
+  const map = new Map();
+  if (!keys.length) return map;
+  const slots = (termine || []).filter((t) => istKraftSlot(t, vorlagen)).sort(slotSort);
+  const echt = (trainings || []).filter((t) => t && t.absolviert && keys.includes(t.vorlage));
+  const sim = (trainings || []).slice();
+  const eintrag = (key, extra) => ({ key, name: key ? vorlagen[key].name : null, titel: key ? `Krafttraining ${vorlagen[key].name}` : null, ausgesetzt: false, erledigt: false, ...extra });
+  for (const t of slots) {
+    const aus = istAusgesetzt(t);
+    const eigen = vorlageAusTitel(t.titel, vorlagen);
+    if (String(t.datum) < heute) { if (aus) map.set(t.id, eintrag(eigen, { ausgesetzt: true })); continue; }
+    const getan = echt.filter((r) => r.datum === t.datum).sort((a, b) => trainingZeit(b) - trainingZeit(a))[0];
+    if (getan) { map.set(t.id, eintrag(getan.vorlage, { erledigt: true })); continue; }
+    if (aus) { map.set(t.id, eintrag(eigen, { ausgesetzt: true })); continue; }
+    const key = naechsteVorlageKey(keys, sim, t.datum);
+    sim.push({ vorlage: key, datum: t.datum, start: `${t.datum}T${String(t.start || '12:00').slice(0, 5)}:00`, absolviert: true });
+    map.set(t.id, eintrag(key));
+  }
+  return map;
+}
+
+/** Anzeigetitel eines Termins: berechneter Rotationsname, sonst gespeicherter Titel */
+export const anzeigeTitel = (t, zuordnung) => zuordnung?.get?.(t?.id)?.titel || t?.titel;
+
+/**
+ * Vorschau einer Verschiebung: alle Kraft-Slots ab `abDatum` (optional ab `abStart` am selben Tag) um `tage` Tage.
+ * -> [{ id, titel, alt: {datum, start}, neu: {datum, start}, konflikte: [{titel, start, ende}], nachKurende }]
+ */
+export function kraftVerschieben(termine = [], vorlagen = {}, abDatum, tage = 1, opts = {}) {
+  const n = Math.round(Number(tage));
+  if (!abDatum || !isFinite(n) || n === 0 || Math.abs(n) > 14) return [];
+  const slots = (termine || []).filter((t) => istKraftSlot(t, vorlagen) && String(t.datum) >= abDatum
+    && !(opts.abStart && t.datum === abDatum && String(t.start || '') < String(opts.abStart))).sort(slotSort);
+  const ids = new Set(slots.map((t) => t.id));
+  const fest = (termine || []).filter((t) => !t.geloescht && !ids.has(t.id) && slotMin(t) != null);
+  return slots.map((t) => {
+    const neu = calc.addTage(t.datum, n);
+    const a0 = slotMin(t);
+    const a1 = a0 == null ? null : (calc.zeitZuMin(String(t.ende || '').slice(0, 5)) ?? a0 + 60);
+    const konflikte = a0 == null ? [] : fest.filter((f) => f.datum === neu).filter((f) => {
+      const b0 = slotMin(f), b1 = calc.zeitZuMin(String(f.ende || '').slice(0, 5)) ?? b0 + 30;
+      return a0 < b1 && b0 < a1;
+    }).map((f) => ({ titel: f.titel || 'Termin', start: String(f.start).slice(0, 5), ende: f.ende ? String(f.ende).slice(0, 5) : null }));
+    return { id: t.id, titel: t.titel, alt: { datum: t.datum, start: t.start }, neu: { datum: neu, start: t.start }, konflikte, nachKurende: !!(opts.kurEnde && neu > opts.kurEnde) };
+  });
+}
+
+/** Zeile für die Verschiebe-Vorschau */
+export function verschiebeZeile(i) {
+  const k = i.konflikte.length ? `  [Überschneidung: ${i.konflikte.map((x) => `${x.titel} ${x.start}${x.ende ? '–' + x.ende : ''}`).join(', ')}]` : '';
+  return `${ddmm(i.alt.datum)} ${String(i.alt.start || '').slice(0, 5)} -> ${ddmm(i.neu.datum)} ${String(i.neu.start || '').slice(0, 5)}${i.nachKurende ? ' [nach Kurende]' : ''}${k}`;
+}
+
+/**
+ * Prüft einen KURLOG-Block "kraft": { aussetzen, fortsetzen, verschieben_ab, tage }.
+ * aussetzen/fortsetzen: Termin-id, Datum (nächster passender Kraft-Slot des Tages) oder Liste davon.
+ * -> { aussetzen: [ids], fortsetzen: [ids], verschiebung: [items], zeilen, warnungen }
+ */
+export function pruefeKraft(kraft, termine = [], vorlagen = {}, opts = {}) {
+  const out = { aussetzen: [], fortsetzen: [], verschiebung: [], zeilen: [], warnungen: [] };
+  if (!kraft || typeof kraft !== 'object' || Array.isArray(kraft)) { out.warnungen.push('kraft: kein Objekt – ignoriert'); return out; }
+  const bekannt = ['aussetzen', 'fortsetzen', 'verschieben_ab', 'tage', 'verschieben'];
+  for (const k of Object.keys(kraft)) if (!bekannt.includes(k)) out.warnungen.push(`kraft: unbekannter Schlüssel „${k}“ ignoriert`);
+  const slots = (termine || []).filter((t) => istKraftSlot(t, vorlagen)).sort(slotSort);
+  const liste = (v) => (v == null ? [] : Array.isArray(v) ? v : [v]).map((x) => String(x ?? '').trim()).filter(Boolean);
+  const loese = (ref, wunschAus) => {
+    const t = slots.find((s) => s.id === ref)
+      || (/^\d{4}-\d{2}-\d{2}$/.test(ref) ? slots.find((s) => s.datum === ref && istAusgesetzt(s) !== wunschAus) : null);
+    if (!t) out.warnungen.push(`kraft: kein passender Kraft-Slot für „${ref}“ – übersprungen`);
+    return t || null;
+  };
+  const sammle = (feld, wunschAus, ziel, verb) => {
+    for (const ref of liste(kraft[feld])) {
+      const t = loese(ref, wunschAus);
+      if (!t || ziel.includes(t.id)) continue;
+      if (istAusgesetzt(t) === wunschAus) { out.warnungen.push(`kraft: ${ddmm(t.datum)} ${String(t.start || '').slice(0, 5)} ist bereits ${wunschAus ? 'ausgesetzt' : 'aktiv'}`); continue; }
+      ziel.push(t.id);
+      out.zeilen.push(`Krafttraining ${verb}: ${ddmm(t.datum)} ${String(t.start || '').slice(0, 5)} ${t.titel || ''}`.trim());
+    }
+  };
+  sammle('aussetzen', true, out.aussetzen, 'aussetzen (Rest rückt nach)');
+  sammle('fortsetzen', false, out.fortsetzen, 'fortsetzen');
+  const v = kraft.verschieben && typeof kraft.verschieben === 'object' ? kraft.verschieben : {};
+  const ab = String(kraft.verschieben_ab ?? v.ab ?? '').trim();
+  if (ab) {
+    const tage = Math.round(Number(String(kraft.tage ?? v.tage ?? 1).replace(',', '.')));
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(ab)) out.warnungen.push(`kraft: verschieben_ab „${ab}“ ist kein Datum – ignoriert`);
+    else if (!isFinite(tage) || tage === 0 || Math.abs(tage) > 14) out.warnungen.push('kraft: tage muss eine ganze Zahl von -14 bis 14 (ohne 0) sein – Verschieben ignoriert');
+    else {
+      out.verschiebung = kraftVerschieben(termine, vorlagen, ab, tage, { kurEnde: opts.kurEnde });
+      if (!out.verschiebung.length) out.warnungen.push(`kraft: ab ${ddmm(ab)} gibt es keine Kraft-Slots – nichts zu verschieben`);
+      else {
+        out.zeilen.push(`Krafttrainings ab ${ddmm(ab)} um ${tage > 0 ? '+' : ''}${tage} Tag${Math.abs(tage) === 1 ? '' : 'e'} verschieben (${out.verschiebung.length}):`);
+        out.zeilen.push(...out.verschiebung.map((i) => '  ' + verschiebeZeile(i)));
+        const nk = out.verschiebung.filter((i) => i.konflikte.length).length;
+        if (nk) out.warnungen.push(`kraft: ${nk} verschobene${nk === 1 ? 's Training überschneidet' : ' Trainings überschneiden'} sich mit anderen Terminen`);
+        if (out.verschiebung.some((i) => i.nachKurende)) out.warnungen.push('kraft: mindestens ein Training liegt danach nach dem Kurende');
+      }
+    }
+  }
+  return out;
+}
+
+/** Verschiebung ausführen (nur `datum` ändern, id und alle anderen Felder/extra bleiben; db.patch setzt updated_at). rueckwaerts = alte Daten wiederherstellen */
+export async function wendeVerschiebungAn(db, items, rueckwaerts = false) {
+  let n = 0;
+  for (const i of items || []) {
+    await db.patch('termine', i.id, { datum: rueckwaerts ? i.alt.datum : i.neu.datum });
+    n++;
+  }
+  return n;
+}
+
+/** Aussetzen/Fortsetzen: extra.ausgesetzt mergen (nie das ganze extra ersetzen) */
+export async function setzeAusgesetzt(db, id, aus) {
+  const alt = await db.get('termine', id);
+  if (!alt) return false;
+  const extra = { ...(alt.extra || {}) };
+  if (aus) extra.ausgesetzt = true; else delete extra.ausgesetzt;
+  await db.patch('termine', id, { extra });
+  return true;
+}
+
+/** Führt ein geprüftes kraft-Objekt (pruefeKraft) aus. Reihenfolge: aussetzen/fortsetzen (per id), dann Verschiebung */
+export async function wendeKraftAn(db, geprueft) {
+  if (!geprueft) return 0;
+  let n = 0;
+  for (const id of geprueft.aussetzen || []) if (await setzeAusgesetzt(db, id, true)) n++;
+  for (const id of geprueft.fortsetzen || []) if (await setzeAusgesetzt(db, id, false)) n++;
+  n += await wendeVerschiebungAn(db, geprueft.verschiebung);
+  return n;
+}
