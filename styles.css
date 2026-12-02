@@ -702,3 +702,7 @@ body.im-training .toast { bottom: calc(var(--sa-bottom) + 100px); }
 .kraft-knopf { margin-top: 8px; min-height: 44px; }
 .kraft-sheet { display: flex; flex-direction: column; gap: 12px; }
 .kraft-vorschau li { flex-wrap: wrap; }
+
+/* Schritte-Korrektur (Sheet) */
+.korrektur-block { margin-top: 12px; display: flex; flex-direction: column; gap: 10px; }
+.korrektur-aktiv { margin-top: 10px; padding: 12px; border-radius: 12px; background: var(--karte-2, rgba(255,255,255,.06)); display: flex; flex-direction: column; gap: 10px; }

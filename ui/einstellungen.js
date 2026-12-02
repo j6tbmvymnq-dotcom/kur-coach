@@ -8,6 +8,7 @@ import { profilFormular, profilZeile, praeferenzFormular } from './profilform.js
 import { standardChecklisten, slotStarts } from './daten.js';
 import { setzeEinst, istAndroid, zeigeAndroidErinnerungen, installierbar, installieren, istInstalliert } from '../plattform.js';
 import { bedingungText } from '../statistik.js';
+import { diagnoseKarte } from './diagnose.js';
 
 export const keinAutoRender = true;
 
@@ -246,6 +247,6 @@ export async function render(el, params = {}) {
     h('h1', { class: 'titel gross' }, 'Mehr'),
     h('div', { class: 'spalten' },
       h('div', { class: 'spalte' }, zielKarte(profil), profilKarte(profil)),
-      h('div', { class: 'spalte' }, geraeteKarte(profil), zeigeAndroidErinnerungen(profil.einstellungen) ? erinnerungenKarte(profil) : null, checklistenKarte(), konto,
+      h('div', { class: 'spalte' }, geraeteKarte(profil), zeigeAndroidErinnerungen(profil.einstellungen) ? erinnerungenKarte(profil) : null, checklistenKarte(), konto, diagnoseKarte(),
         h('a', { href: '#/backend', class: 'zeilen-link' }, h('span', null, 'Daten & Sync'), h('span', { html: icon('right', 22) }))))));
 }

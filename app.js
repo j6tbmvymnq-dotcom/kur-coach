@@ -4,6 +4,7 @@ import * as calc from './calc.js';
 import { icon } from './ui/icons.js';
 import { h } from './ui/util.js';
 import { setzeEinst } from './plattform.js';
+import { protokolliere } from './diagnose.js';
 import { slotStarts } from './ui/daten.js';
 import * as heute from './ui/heute.js';
 import * as checkliste from './ui/checkliste.js';
@@ -39,7 +40,10 @@ async function startParameter() {
       const heuteDatum = calc.isoDatum();
       try {
         const alt = await db.get('tageswerte', heuteDatum);
-        if (Math.round(n) > (alt?.schritte || 0)) await db.patch('tageswerte', heuteDatum, { datum: heuteDatum, schritte: Math.round(n) });
+        if (Math.round(n) > (alt?.schritte || 0)) {
+          protokolliere('url', heuteDatum, alt, { schritte: Math.round(n) });
+          await db.patch('tageswerte', heuteDatum, { datum: heuteDatum, schritte: Math.round(n) });
+        }
       } catch { /* Schritte sind nicht kritisch */ }
     }
   }
@@ -171,6 +175,8 @@ async function start() {
   main.textContent = 'Lade ...';
   try {
     await db.init();
+    // lokales Protokoll: vom Server geholte Änderungen an Gesundheitswerten (nur bei vorhandener lokaler Zeile)
+    db.setzeRemoteHook((lokal, remote) => { if (lokal) protokolliere('sync', remote.datum, lokal, remote); });
     await startParameter();
   } catch (e) {
     console.error(e);

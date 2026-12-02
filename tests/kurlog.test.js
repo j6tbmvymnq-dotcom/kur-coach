@@ -192,7 +192,8 @@ export default function (t) {
     const spei2 = { tageswerte: { '2026-11-29': { datum: '2026-11-29', extra: { muskelkater: 'leicht' } } } };
     const db2 = { async get(tab, key) { return spei2[tab]?.[key]; }, async put() {}, async patch(tab, key, f) { spei2[tab][key] = { ...spei2[tab][key], ...f }; } };
     await uebernehmen({ tageswerte: [{ datum: '2026-11-29', schritte: 100, extra: { quelle_x: 1 } }] }, db2);
-    t.gleich(spei2.tageswerte['2026-11-29'].extra, { muskelkater: 'leicht', quelle_x: 1 }, 'uebernehmen: tageswerte.extra gemergt statt ersetzt');
+    const ex2 = spei2.tageswerte['2026-11-29'].extra;
+    t.gleich([ex2.muskelkater, ex2.quelle_x, ex2._quelle?.q], ['leicht', 1, 'kurlog'], 'uebernehmen: tageswerte.extra gemergt statt ersetzt (plus Herkunftsstempel)');
   });
 
   t.gruppe('Termin-Video');

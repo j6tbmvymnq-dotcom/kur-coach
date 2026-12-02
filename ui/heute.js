@@ -10,6 +10,7 @@ import { kraftSheet, schritteSheet, wiegenSheet, kurlogSheet, tagesstartKopieren
 import * as freizeit from './freizeit.js';
 import { nachKurKarte } from './nachkur.js';
 import { videoAusTermin } from '../kurlog.js';
+import { protokolliere, stempel } from '../diagnose.js';
 
 /** Ring; mit onclick wird der ganze Ring eine Tipp-Fläche */
 function ring({ wert, ziel, farbe, label, gross, klein, onclick }) {
@@ -102,6 +103,8 @@ function werteSheet(d) {
       if (v != null) { if (v < 1 || v > 400) { fb.textContent = 'HRV bitte zwischen 1 und 400 ms.'; fb.hidden = false; return; } f.hrv_ms = Math.round(v); }
       if (e != null) { if (e < 1 || e > 5) { fb.textContent = 'Energie bitte von 1 bis 5.'; fb.hidden = false; return; } f.energie_1_5 = Math.round(e); }
       if (!Object.keys(f).length) { fb.textContent = 'Bitte mindestens einen Wert eintragen.'; fb.hidden = false; return; }
+      const altTw = await db.get('tageswerte', d.datum);
+      if (f.schlaf_min != null || f.ruhepuls != null || f.hrv_ms != null) { protokolliere('manuell', d.datum, altTw, f); f.extra = stempel(altTw?.extra, 'manuell'); }
       await db.patch('tageswerte', d.datum, { datum: d.datum, ...f });
       close();
       window.dispatchEvent(new HashChangeEvent('hashchange'));

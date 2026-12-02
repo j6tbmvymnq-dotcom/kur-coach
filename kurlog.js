@@ -1,6 +1,7 @@
 // kurlog.js – KURLOG-Parser/Import und KURKONTEXT-Erzeugung (reine Funktionen, kein DOM, keine DB-Importe)
 import { zahl, minutenText } from './calc.js';
 import { ki } from './plattform.js';
+import { HEALTH_FELDER, protokolliere, stempel } from './diagnose.js';
 
 const DATUM_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -363,11 +364,13 @@ export async function uebernehmen(norm, db) {
   }
   for (const row of norm.tageswerte || []) {
     const { datum, ...felder } = row;
+    let alt = null;
+    if (typeof db.get === 'function') { try { alt = await db.get('tageswerte', datum); } catch { alt = null; } }
     // extra ersetzt beim Patch das ganze Objekt: vorher lokal lesen und mergen
-    if (felder.extra && typeof db.get === 'function') {
-      const alt = await db.get('tageswerte', datum);
-      felder.extra = { ...(alt?.extra || {}), ...felder.extra };
-    }
+    if (felder.extra && alt) felder.extra = { ...(alt.extra || {}), ...felder.extra };
+    // Herkunft für das Protokoll (Server-ingest_log liest extra._quelle); nur bei Gesundheitswerten
+    if (HEALTH_FELDER.some((f) => f in felder)) felder.extra = stempel({ ...(alt?.extra || {}), ...(felder.extra || {}) }, 'kurlog');
+    protokolliere('kurlog', datum, alt, felder);
     await db.patch('tageswerte', datum, { datum, ...felder });
     n++;
   }

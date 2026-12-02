@@ -8,6 +8,8 @@ import { pruefePlan, speicherePlan } from '../plan.js';
 import { icon } from './icons.js';
 import { ki } from '../plattform.js';
 import { h, toast, kopiere, fehlerText, zfEingabe, hhmm, pad2 } from './util.js';
+import { aktiveKorrekturen, korrekturEintraege, pruefeKorrekturWert, setzeKorrektur, hebeKorrekturAuf } from '../korrektur.js';
+import { protokolliere, stempel } from '../diagnose.js';
 
 /** Sticky Fußleiste für Speichern-Buttons: bleibt über der iOS-Tastatur erreichbar */
 export function fuss(...kinder) {
@@ -78,19 +80,57 @@ function zeigeFehler(box, text) { box.textContent = text; box.hidden = !text; }
 export async function schritteSheet() {
   const datum = calc.isoDatum();
   const tw = await db.get('tageswerte', datum);
+  let roh = null;
+  try { roh = (await db.allRoh('tageswerte')).find((r) => r.datum === datum) || null; } catch { roh = null; }
+  const kor = aktiveKorrekturen(tw?.extra).schritte;
+  const korEintrag = korrekturEintraege(tw?.extra).schritte;
   sheet('Schritte eintragen', (body, close) => {
     const inp = zahlInput(tw?.schritte, { ganz: true, platzhalter: 'z. B. 8500' });
     const fb = fehlerBox();
     const speichern = async () => {
       const n = calc.zahl(inp.value);
       if (n == null || n < 0 || n > 100000) { zeigeFehler(fb, 'Bitte eine Schrittzahl zwischen 0 und 100.000 eingeben.'); return; }
-      await db.patch('tageswerte', datum, { datum, schritte: Math.round(n) });
+      const felder = { schritte: Math.round(n), extra: stempel(tw?.extra, 'manuell') };
+      protokolliere('manuell', datum, tw, felder);
+      await db.patch('tageswerte', datum, { datum, ...felder });
       toast('Schritte gespeichert');
       close();
     };
     inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') speichern(); });
-    body.append(feld('Schritte heute (aktueller Stand)', inp), fb,
-      fuss(h('button', { type: 'button', class: 'btn primaer gross', onclick: speichern }, 'Speichern')));
+
+    // Korrektur: Wert festhalten (z. B. wenn die Health-App weniger zeigt als die App)
+    const korInp = zahlInput(null, { ganz: true, platzhalter: 'Zahl aus der Health-App' });
+    const korFb = fehlerBox();
+    const korrigieren = async () => {
+      const w = pruefeKorrekturWert('schritte', calc.zahl(korInp.value));
+      if (w == null) { zeigeFehler(korFb, 'Bitte eine Schrittzahl zwischen 0 und 100.000 eingeben.'); return; }
+      const vorher = roh?.schritte ?? tw?.schritte ?? null;
+      const extra = stempel(setzeKorrektur(tw?.extra, 'schritte', w, new Date().toISOString(), vorher), 'manuell');
+      const felder = { schritte: w, extra };
+      protokolliere('manuell', datum, tw, felder);
+      await db.patch('tageswerte', datum, { datum, ...felder });
+      toast('Schritte korrigiert und festgehalten');
+      close();
+    };
+    const aufheben = async () => {
+      const extra = stempel(hebeKorrekturAuf(tw?.extra, 'schritte'), 'manuell');
+      protokolliere('manuell', datum, tw, { extra });
+      await db.patch('tageswerte', datum, { datum, extra });
+      toast('Korrektur aufgehoben');
+      close();
+    };
+    const korInhalt = h('div', { class: 'korrektur-inhalt' },
+      h('p', { class: 'muted klein-text' }, 'Trage hier die Zahl aus der Health-App ein. Der Wert gilt dann für heute als fest: spätere Werte vom Kurzbefehl werden ihn nicht mehr hochsetzen, bis du die Korrektur aufhebst.'),
+      feld('Richtiger Wert (Health-App)', korInp), korFb,
+      h('button', { type: 'button', class: 'btn gross', onclick: korrigieren }, 'Korrigieren und festhalten'));
+    const [korKnopf, korBox] = klappe('Wert korrigieren (Health-App-Zahl eintragen)', korInhalt, false);
+    const aktivBox = kor != null
+      ? h('div', { class: 'korrektur-aktiv' },
+        h('p', null, `Korrigiert auf ${kor}${korEintrag?.vorher != null ? ` (vorher ${korEintrag.vorher})` : ''}. Gilt für heute, bis du die Korrektur aufhebst. Die normale Eingabe oben ändert den festgehaltenen Wert nicht.`),
+        h('button', { type: 'button', class: 'btn', onclick: aufheben }, 'Korrektur aufheben'))
+      : null;
+    body.append(...[feld('Schritte heute (aktueller Stand)', inp), fb, aktivBox, h('div', { class: 'korrektur-block' }, korKnopf, korBox),
+      fuss(h('button', { type: 'button', class: 'btn primaer gross', onclick: speichern }, 'Speichern'))].filter(Boolean));
   }, null, { fokus: true });
 }
 

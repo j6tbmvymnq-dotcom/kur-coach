@@ -15,7 +15,7 @@
     },
     {
       "titel": "4. Typen",
-      "text": "HS Schritte: Schritte, Summe, Schlüssel schritte. HS Energie: Aktivitätsenergie, Summe, aktive_kcal. HS Ruhepuls: Ruheherzfrequenz, Durchschnitt, ruhepuls. HS HRV: Herzfrequenzvariabilität, Durchschnitt, hrv_ms."
+      "text": "HS Schritte: Schritte, Summe, Schlüssel schritte. WICHTIG (Pflicht): In „Health-Messungen suchen“ muss „Gruppieren nach: Tag“ gesetzt sein, sonst zählt die Summe iPhone UND Watch und die Schritte sind fast doppelt so hoch wie in der Health-App. Nach dem ersten Lauf die Zahl mit der Health-App vergleichen (Mehr → Diagnose für Claude Code hilft bei Abweichungen). HS Energie: Aktivitätsenergie, Summe, aktive_kcal. HS Ruhepuls: Ruheherzfrequenz, Durchschnitt, ruhepuls. HS HRV: Herzfrequenzvariabilität, Durchschnitt, hrv_ms."
     },
     {
       "titel": "5. Schlaf (HS Schlaf)",

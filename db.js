@@ -1,6 +1,7 @@
 // db.js – IndexedDB (offline-first) + Sync-Queue + Supabase-Auth. API siehe DEV.md.
 import { createClient } from './vendor/supabase.js';
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
+import { mitKorrektur } from './korrektur.js';
 
 const DB_NAME = 'kurcoach';
 const DB_VERSION = 1;
@@ -197,15 +198,20 @@ function sichtbar(row) {
   const o = { ...row }; delete o._key;
   return o;
 }
+// Tageswerte: manuelle Korrekturen (extra.korrektur) beim Lesen anwenden -> wirkt überall, auch ohne Server-SQL
+function sichtbarT(table, row) {
+  const o = sichtbar(row);
+  return o && table === 'tageswerte' ? mitKorrektur(o) : o;
+}
 
 export async function get(table, key) {
   pruefeTabelle(table);
-  return sichtbar(await idbGet(table, key));
+  return sichtbarT(table, await idbGet(table, key));
 }
 
 export async function all(table, filterFn) {
   pruefeTabelle(table);
-  const rows = (await idbAll(table)).map(sichtbar).filter(Boolean);
+  const rows = (await idbAll(table)).map((r) => sichtbarT(table, r)).filter(Boolean);
   return filterFn ? rows.filter(filterFn) : rows;
 }
 
@@ -215,8 +221,41 @@ export async function byDatum(table, datum) {
   const s = idb.transaction(table).objectStore(table);
   if (!s.indexNames.contains('datum')) return (await all(table)).filter((r) => r.datum === datum);
   const rows = await req(s.index('datum').getAll(datum));
-  return rows.map(sichtbar).filter((r) => r && r.datum === datum);
+  return rows.map((r) => sichtbarT(table, r)).filter((r) => r && r.datum === datum);
 }
+
+// ---- Diagnose (rein lesend, ändert nichts am Sync)
+/** Rohe lokale Zeilen ohne angewendete Korrektur (nur nicht gelöschte) */
+export async function allRoh(table) {
+  pruefeTabelle(table);
+  return (await idbAll(table)).filter((r) => r && !r.geloescht).map((r) => { const o = { ...r }; delete o._key; return o; });
+}
+/** Zeilen direkt vom Server (nur online/angemeldet); wirft sonst. von = frühestes Datum (YYYY-MM-DD) */
+export async function serverLesen(table, von) {
+  pruefeTabelle(table);
+  if (demo) throw new Error('Demo-Modus');
+  await init();
+  if (!_session) throw new Error('nicht angemeldet');
+  let q = sb.from(table).select('*');
+  if (von && MIT_DATUM.has(table)) q = q.gte('datum', von);
+  const { data, error } = await q.limit(2000);
+  if (error) throw new Error(String(error.message || error));
+  return data || [];
+}
+/** Offene Queue-Einträge (nur Metadaten) + Anzahl endgültig fehlgeschlagener */
+export async function queueUebersicht() {
+  await bereit();
+  const q = (await idbAll('queue')).sort((a, b) => a.id - b.id);
+  const tot = await req(idb.transaction('tot').objectStore('tot').count());
+  const meta = ['datum', 'updated_at', 'geloescht', 'user_id'];
+  return {
+    tot,
+    queue: q.map((e) => ({ table: e.table, key: String(e.key), felder: Object.keys(e.payload || {}).filter((k) => !meta.includes(k)), versuche: e.versuche || 0, fehler: e.fehler || null })),
+  };
+}
+let remoteTageswertHook = null;
+/** Hook(lokalRoh|undefined, remoteRow) bei jedem vom Server geholten Tageswert (für das lokale Protokoll) */
+export function setzeRemoteHook(fn) { remoteTageswertHook = typeof fn === 'function' ? fn : null; }
 
 export function neueId(prefix) {
   const z = Math.floor(Math.random() * 0x10000).toString(16).padStart(4, '0');
@@ -512,6 +551,7 @@ async function wendeRemoteAn(table, rows) {
         const lokal = r.result;
         if (table === 'tageswerte') {
           const neu = { ...remote, _key: key };
+          if (remoteTageswertHook) { try { remoteTageswertHook(lokal, remote); } catch { /* Protokoll darf nie stören */ } }
           for (const e of queue) if (e.key === key) Object.assign(neu, e.payload);
           s.put(neu);
         } else if (!lokal || ts(remote.updated_at) >= ts(lokal.updated_at)) {
