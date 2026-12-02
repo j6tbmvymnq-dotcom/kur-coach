@@ -7,7 +7,7 @@
     },
     {
       "titel": "2. Aufbau",
-      "text": "Pro Wert ein eigener Kurzbefehl (HS Schritte, HS Energie, HS Ruhepuls, HS HRV, HS Schlaf). Ein Chef-Kurzbefehl „Health-Sync“ führt sie nacheinander aus („Kurzbefehl ausführen“). Unsichere Werte stehen hinten – findet eine Suche nichts, bricht die Kette dort ab, die vorderen Werte sind dann schon gesendet."
+      "text": "Pro Wert ein eigener Kurzbefehl (HS Schritte, HS Energie, HS Ruhepuls, HS HRV, HS Schlaf, HS Ruheenergie). Ein Chef-Kurzbefehl „Health-Sync“ führt sie nacheinander aus („Kurzbefehl ausführen“). Unsichere Werte stehen hinten – findet eine Suche nichts, bricht die Kette dort ab, die vorderen Werte sind dann schon gesendet."
     },
     {
       "titel": "3. Einzel-Kurzbefehl (Muster)",
@@ -18,12 +18,16 @@
       "text": "HS Schritte: Schritte, Summe, Schlüssel schritte. WICHTIG (Pflicht): In „Health-Messungen suchen“ zusätzlich den Filter „Quelle ist <deine Apple Watch>“ setzen. Selbst mit „Gruppieren nach: Tag“ zählt die Summe sonst iPhone UND Watch (geprüft 02.12.: 21.434 statt 12.703 laut Health-App). Nach dem ersten Lauf die Zahl mit der Health-App vergleichen (Mehr → Diagnose für Claude Code hilft bei Abweichungen). HS Energie: Aktivitätsenergie, Summe, aktive_kcal. HS Ruhepuls: Ruheherzfrequenz, Durchschnitt, ruhepuls. HS HRV: Herzfrequenzvariabilität, Durchschnitt, hrv_ms."
     },
     {
+      "titel": "4b. Ruheenergie (HS Ruheenergie) – zu prüfen",
+      "text": "Nur zum Vergleich mit dem berechneten Grundumsatz, fließt nicht in dein Kalorienziel ein. Nur EINMAL täglich nötig, z. B. als Morgen-Automation (nach dem Aufstehen). Er sendet den GESTRIGEN Tag, weil nur ein voller Tag aussagekräftig ist. a) „Health-Messungen suchen“: Typ Ruheenergie (englisch Basal Energy bzw. „Ruheenergie“), Filter „Startdatum liegt im Zeitraum“ gestern 00:00 bis heute 00:00 (zu prüfen: falls Kurzbefehle den Zeitraum nicht so anbieten, „Startdatum ist in den letzten 2 Tagen“ verwenden und Gruppieren nach Tag, dann nur die Gruppe von gestern senden), zweiter Filter „Quelle ist <deine Apple Watch>“, Gruppieren nach: Tag, „Fehlende ausfüllen“ AUS. b) „Statistik berechnen“: Summe. c) „Datum anpassen“: Aktuelles Datum, 1 Tag subtrahieren, danach „Datum formatieren“ mit eigenem Format yyyy-MM-dd (= gestern). d) POST wie bei den anderen: p_datum = dieses Datum von GESTERN (nicht heute), p_werte mit einem Eintrag vom Typ Text: ruhe_kcal = Summe. Plausibel sind 1.500 bis 2.200 kcal für einen vollen Tag; die App ignoriert Werte unter 800 oder über 4.000 und den heutigen (unvollständigen) Tag. Nach dem ersten Lauf in Mehr → Daten & Sync → Berechnung heute prüfen: „Apple Ruheenergie (Median 7 Tage)“."
+    },
+    {
       "titel": "5. Schlaf (HS Schlaf)",
       "text": "Typ Schlaf, Startdatum in den letzten 14 Stunden, Filter „Wert ist nicht Wach“ und „Wert ist nicht Im Bett“, Gruppieren: Ohne. Dann „Details von Health-Messungen abrufen: Dauer“ und „Statistik berechnen: Summe“. Sendet nur vormittags (bis 11 Uhr), Schlüssel schlaf_min. Einheit wird am ersten Morgen geprüft."
     },
     {
       "titel": "5b. Waage (HS Gewicht, HS KFA)",
-      "text": "Typ Gewicht bzw. Körperfettanteil, Startdatum in den letzten 7 Tagen, Sortieren nach Startdatum (Neueste zuerst), Beschränken auf 1, Gruppieren: Ohne. Dann „Details von Health-Messungen abrufen“: Wert und Startdatum. p_datum = Startdatum formatiert yyyy-MM-dd (nicht das aktuelle Datum!), p_werte: gewicht bzw. kfa (Text) = Wert, gewicht_zeit (Text) = Startdatum formatiert HH:mm. Vor 10 Uhr gewogen zählt als nüchtern. Da immer ein Wert der letzten 7 Tage gefunden wird, bricht dieser Kurzbefehl nicht ab."
+      "text": "Typ Gewicht bzw. Körperfettanteil, Startdatum in den letzten 7 Tagen, Sortieren nach Startdatum (Neueste zuerst), Beschränken auf 1, Gruppieren: Ohne. Dann „Details von Health-Messungen abrufen“: Wert und Startdatum. p_datum = Startdatum formatiert yyyy-MM-dd (nicht das aktuelle Datum!), p_werte: gewicht bzw. kfa (Text) = Wert, gewicht_zeit (Text) = Startdatum formatiert HH:mm. PFLICHT: gewicht_zeit muss die Uhrzeit des Wiegens sein (Eigenes Format HH:mm, aus dem Startdatum der Messung, nicht aus dem aktuellen Datum). Fehlt sie, wird jede Messung als „sonstiges“ gespeichert und nie als nüchtern erkannt. Vor 10 Uhr gewogen zählt als nüchtern. Da immer ein Wert der letzten 7 Tage gefunden wird, bricht dieser Kurzbefehl nicht ab."
     },
     {
       "titel": "5c. Training (HS Training)",

@@ -90,6 +90,9 @@ export async function schritteSheet() {
     const speichern = async () => {
       const n = calc.zahl(inp.value);
       if (n == null || n < 0 || n > 100000) { zeigeFehler(fb, 'Bitte eine Schrittzahl zwischen 0 und 100.000 eingeben.'); return; }
+      // Der Server behält je Tag den höchsten Schrittwert – eine kleinere Zahl würde beim nächsten Sync still zurückspringen
+      const bisher = roh?.schritte ?? tw?.schritte ?? null;
+      if (bisher != null && Math.round(n) < bisher && kor == null) { zeigeFehler(fb, `Kleiner als der bisherige Wert (${bisher}). Zum Senken bitte unten „Wert korrigieren“ nutzen – sonst springt der Wert beim nächsten Sync zurück.`); return; }
       const felder = { schritte: Math.round(n), extra: stempel(tw?.extra, 'manuell') };
       protokolliere('manuell', datum, tw, felder);
       await db.patch('tageswerte', datum, { datum, ...felder });

@@ -78,14 +78,32 @@ export function fettfreieMasse({ gewicht, fettmasse, kfa }) {
   return null;
 }
 
-/** Grundumsatz: Mifflin, bei bekannter Fettmasse Mittelwert aus Mifflin und Katch. */
-export function grundumsatz(profil, messung, datum = isoDatum()) {
+/**
+ * Fettfreie Masse als Median der Messungen der letzten 7 Tage (datum-6 ... datum), weil der KFA der Waage
+ * (BIA) durch Moorbad/Sauna/Flüssigkeit schwankt. Nur Zeilen mit Gewicht und (Fettmasse oder KFA).
+ * Ohne Messung im Fenster: Fallback auf die FFM der übergebenen letzten Messung (oder null).
+ */
+export function fettfreieMasseMedian(messungen = [], datum = isoDatum(), fallbackMessung = null) {
+  const von = addTage(datum, -6);
+  const werte = (messungen || [])
+    .filter((m) => m && !m.geloescht && m.gewicht != null && m.datum && m.datum >= von && m.datum <= datum)
+    .map((m) => fettfreieMasse(m));
+  const med = median(werte);
+  if (med != null) return med;
+  return fallbackMessung ? fettfreieMasse(fallbackMessung) : null;
+}
+
+/**
+ * Grundumsatz: Mifflin, bei bekannter Fettmasse Mittelwert aus Mifflin und Katch.
+ * Optional `messungen` (alle Messungen): Katch nutzt dann den Median der FFM der letzten 7 Tage.
+ */
+export function grundumsatz(profil, messung, datum = isoDatum(), messungen = null) {
   const gewicht = messung?.gewicht;
   const mifflin = bmrMifflin({
     geschlecht: profil?.geschlecht, gewicht, groesse_cm: profil?.groesse_cm,
     alter: alter(profil?.geburtsjahr, datum),
   });
-  const ffm = messung ? fettfreieMasse(messung) : null;
+  const ffm = messungen ? fettfreieMasseMedian(messungen, datum, messung) : (messung ? fettfreieMasse(messung) : null);
   const katch = ffm ? bmrKatch(ffm) : null;
   const wert = mifflin != null && katch != null ? (mifflin + katch) / 2 : mifflin ?? katch;
   return { mifflin: runde(mifflin), katch: runde(katch), wert: runde(wert) };
@@ -142,17 +160,45 @@ export function schritteKcal(schritte, gewicht) {
 
 /**
  * Gesamtumsatz.
- * Mit Watch (aktiveKcal != null): BMR + aktive × 0,8 (ersetzt die Schätzung, nie doppelt).
- * Ohne: BMR × 1,35 + Schritte + Trainings (MET).
+ * Mit Watch (aktiveKcal != null): Umsatz = BMR + aktive × FAKTOR_AKTIV + TEF (ersetzt die Schätzung, nie doppelt).
+ *   TEF (Verdauung, ~8 % der Energieaufnahme) wird bei Energiegleichgewicht (Aufnahme = Umsatz) gerechnet:
+ *   U = B + A' + 0,08·U  =>  U = (B + A') / 0,92,  TEF = 0,08/0,92 · (B + A'). Kein Zirkelschluss mit dem
+ *   Kalorienziel; bei einem Defizit von 250 kcal wäre der echte TEF nur ~20 kcal kleiner (vernachlässigt).
+ * Ohne Watch: BMR × 1,35 + Schritte + Trainings (MET). Der Faktor 1,35 enthält den TEF bereits -> dort KEIN TEF addieren.
+ * Rückgabe: wert (kompatibel), quelle, bmr, aktiv (= aktive × Faktor), tef; im Schätzzweig aktiv/tef = null.
  */
 export function gesamtumsatz({ bmr, aktiveKcal = null, schritte = 0, gewicht, trainings = [] }) {
-  if (!bmr) return { wert: null, quelle: 'fehlt' };
+  if (!bmr) return { wert: null, quelle: 'fehlt', bmr: null, aktiv: null, tef: null };
   // Plausibilität: > 3.500 aktive kcal/Tag ist ein Messfehler (z. B. doppelt summiert) -> Schätzung verwenden
   if (aktiveKcal != null && aktiveKcal > 0 && aktiveKcal <= 3500) {
-    return { wert: runde(bmr + aktiveKcal * 0.8), quelle: 'watch' };
+    const aktiv = aktiveKcal * EVIDENZ.faktorAktiv;
+    const basis = bmr + aktiv;
+    const tef = basis * EVIDENZ.tefAnteil / (1 - EVIDENZ.tefAnteil);
+    return { wert: runde(basis + tef), quelle: 'watch', bmr: runde(bmr), aktiv: runde(aktiv), tef: runde(tef) };
   }
   const tr = trainings.reduce((s, t) => s + trainingKcal(t.art, trainingMinuten(t), gewicht), 0);
-  return { wert: runde(bmr * 1.35 + schritteKcal(schritte, gewicht) + tr), quelle: 'schaetzung' };
+  return { wert: runde(bmr * 1.35 + schritteKcal(schritte, gewicht) + tr), quelle: 'schaetzung', bmr: runde(bmr), aktiv: null, tef: null };
+}
+
+/**
+ * Vergleich mit Apples „Ruheenergie“ (nur Info, fließt NICHT in den Umsatz ein: Apples Methode ist nicht
+ * veröffentlicht/validiert). Median der letzten bis zu 7 VOLLEN Tage (nur Tage vor heute, Werte 800–4000).
+ * ruheListe: [{ datum, ruhe_kcal }]. Hinweis bei |Abweichung| > 15 %.
+ */
+export function ruheCheck(bmr, ruheListe = [], heute = isoDatum()) {
+  const tage = (ruheListe || [])
+    .filter((x) => x && x.datum && x.datum < heute && x.ruhe_kcal != null)
+    .map((x) => ({ datum: x.datum, v: Number(x.ruhe_kcal) }))
+    .filter((x) => isFinite(x.v) && x.v >= 800 && x.v <= 4000)
+    .sort((a, b) => b.datum.localeCompare(a.datum))
+    .slice(0, 7);
+  const med = median(tage.map((x) => x.v));
+  if (med == null) return { apple_median: null, abweichung_prozent: null, hinweis: null, tage: 0 };
+  const abw = bmr ? runde(((med - bmr) / bmr) * 100, 1) : null;
+  const hinweis = abw != null && Math.abs(abw) > 15
+    ? `Apple-Ruheenergie liegt ${Math.abs(abw)} % ${abw > 0 ? 'über' : 'unter'} dem berechneten Grundumsatz. Nur Info: Apples Methode ist nicht veröffentlicht, die App rechnet weiter mit dem Grundumsatz.`
+    : null;
+  return { apple_median: runde(med), abweichung_prozent: abw, hinweis, tage: tage.length };
 }
 
 /** Tagesziel kcal = Umsatz − Defizit (15–30 %), nie unter Grundumsatz */
@@ -191,6 +237,8 @@ export const EVIDENZ = {
   kcalProKgFett: 7700,
   kreatinG: 5,                  // 3–5 g/Tag Monohydrat, Zeitpunkt egal (ISSN Kreider 2017)
   maxUeberschussAnteil: 0.10,   // Lean Bulk: max. +10 % über Umsatz (Iraki 2019)
+  faktorAktiv: 0.8,             // Anteil der Watch-Aktivenergie, der zählt. Heuristik, keine Quelle (Watch überschätzt Ausdauer tendenziell; Germini 2022: MAPE > 30 %)
+  tefAnteil: 0.08,              // Thermischer Effekt der Nahrung ~8–10 % der Aufnahme (Westerterp 2004); konservativ 8 %
 };
 
 // Ziel-Modi. rate = Gewichtsänderung in % Körpergewicht pro Woche (positiv = Abnahme).
@@ -262,8 +310,8 @@ export function proteinPlan(messung, profil = null) {
 }
 
 /** Ein kompletter Tagesziel-Block (für Heute-Screen und KURKONTEXT) – evidenzbasiert */
-export function tagesziele({ profil, messung, tag = {}, trainings = [], datum = isoDatum(), readiness = null }) {
-  const gu = grundumsatz(profil, messung, datum);
+export function tagesziele({ profil, messung, tag = {}, trainings = [], datum = isoDatum(), readiness = null, messungen = null }) {
+  const gu = grundumsatz(profil, messung, datum, messungen);
   const gewicht = messung?.gewicht ?? null;
   const um = gesamtumsatz({
     bmr: gu.wert, aktiveKcal: tag.aktive_kcal ?? null, schritte: tag.schritte ?? 0, gewicht, trainings,

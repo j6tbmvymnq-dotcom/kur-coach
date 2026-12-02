@@ -126,7 +126,7 @@ export function baueTage(roh, datumListe, heute) {
     const trMin = calc.trainingsSumme(tr);
     const zukunft = datum > heute;
     const ziele = roh.profil && messung && !zukunft
-      ? calc.tagesziele({ profil: roh.profil, messung, tag: t || {}, trainings: tr, datum, readiness: readiness.ampel })
+      ? calc.tagesziele({ profil: roh.profil, messung, tag: t || {}, trainings: tr, datum, readiness: readiness.ampel, messungen })
       : null;
     const hatDaten = !zukunft && !!(t || mz.length || tr.length || messTag);
 

@@ -127,7 +127,7 @@ async function waageSektion() {
 }
 
 // ---------------------------------------------------------------- d) Berechnung heute
-function berechnungSektion(d) {
+function berechnungSektion(d, ruhe = null) {
   const z = d.ziele, gu = z.grundumsatz || {}, um = z.umsatz || {}, r = d.readiness || {};
   const M = calc.ZIEL_MODI[z.modus];
   const plan = d.messung ? calc.proteinPlan(d.messung, d.profil) : null;
@@ -138,7 +138,12 @@ function berechnungSektion(d) {
     ['Grundumsatz Mifflin', mitEinheit(gu.mifflin, 'kcal')],
     ['Grundumsatz Katch', mitEinheit(gu.katch, 'kcal')],
     ['Grundumsatz verwendet', mitEinheit(gu.wert, 'kcal')],
+    ['Aktiv × 0,8', um.aktiv != null ? mitEinheit(um.aktiv, 'kcal') : '–'],
+    ['Verdauung (TEF)', um.tef != null ? mitEinheit(um.tef, 'kcal') : '–'],
     ['Umsatz', um.wert != null ? `${zf(um.wert)} kcal (${um.quelle === 'watch' ? (zeigeIOSHinweise(d.einst) ? 'Watch' : 'Band') : 'Schätzung'})` : '–'],
+    ['Apple Ruheenergie (Median 7 Tage)', ruhe?.apple_median != null ? `${zf(ruhe.apple_median)} kcal (${ruhe.tage} ${ruhe.tage === 1 ? 'Tag' : 'Tage'})` : 'noch keine Daten'],
+    ['Abweichung zu Grundumsatz', ruhe?.abweichung_prozent != null ? `${ruhe.abweichung_prozent > 0 ? '+' : ''}${dez(ruhe.abweichung_prozent)} %` : 'noch keine Daten'],
+    ...(ruhe?.hinweis ? [['Hinweis', ruhe.hinweis]] : []),
     ['Modus', `${M.name}, ${dez(M.rate)} %/Woche`],
     [ueber ? 'Überschuss' : 'Defizit', z.defizit != null ? `${zf(Math.abs(z.defizit))} kcal` : '–'],
     ['Kalorienziel', mitEinheit(z.kcal, 'kcal')],
@@ -312,6 +317,12 @@ function datenSektion() {
 export async function render(el) {
   const [d, ev] = await Promise.all([ladeTag(), ladeEvidenz()]);
   const [health, waage] = await Promise.all([healthSektion(), waageSektion()]);
+  let ruhe = null;
+  try {
+    const ab = calc.addTage(d.datum, -10);
+    const tw = await db.all('tageswerte', (t) => t.datum >= ab && t.ruhe_kcal != null);
+    ruhe = calc.ruheCheck(d.ziele?.grundumsatz?.wert, tw, d.datum);
+  } catch { ruhe = null; }
   el.append(h('div', { class: 'seite backend' },
     h('div', { class: 'kopf-zurueck' },
       h('a', { href: '#/einstellungen', class: 'icon-btn', 'aria-label': 'Zurück zu Mehr', html: icon('left', 24) }),
@@ -320,5 +331,5 @@ export async function render(el) {
       h('div', { class: 'sek-liste' }, syncSektion(), datenSektion()),
       h('div', { class: 'sek-liste' },
         h('h2', { class: 'klein-titel sek-gruppe' }, 'Weitere Details'),
-        belegeSektion(d, ev), supplementSektion(ev), health, waage, berechnungSektion(d), zeitenSektion(d.profil), zeigeIOSHinweise(d.einst) ? watchSektion() : null))));
+        belegeSektion(d, ev), supplementSektion(ev), health, waage, berechnungSektion(d, ruhe), zeitenSektion(d.profil), zeigeIOSHinweise(d.einst) ? watchSektion() : null))));
 }

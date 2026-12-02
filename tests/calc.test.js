@@ -18,6 +18,53 @@ export default function (t) {
     t.wahr(g.quelle === 'schaetzung' && g.wert < 3000, 'unplausible aktive kcal (6400) ignoriert');
   }
 
+  // ------------------------------------------------------------ FFM-Median und Ruheenergie-Vergleich
+  t.gruppe('FFM-Median, Ruheenergie');
+  {
+    const ms = [
+      { datum: '2026-11-25', gewicht: 74, kfa: 20 },          // FFM 59,2 (zu alt für 2.12.: Fenster ab 26.11.)
+      { datum: '2026-11-27', gewicht: 73, kfa: 17 },          // FFM 60,59
+      { datum: '2026-11-30', gewicht: 72.5, kfa: 22 },        // Moorbad-Ausreißer: FFM 56,55
+      { datum: '2026-12-01', gewicht: 72.2, kfa: 18 },        // FFM 59,204
+      { datum: '2026-12-02', gewicht: 72, fettmasse: 13.2 },  // FFM 58,8
+    ];
+    // Fenster 26.11.-02.12.: 60,59 | 56,55 | 59,204 | 58,8 -> sortiert 56,55 58,8 59,204 60,59 -> Median (58,8+59,204)/2 = 59,002
+    t.nahe(C.fettfreieMasseMedian(ms, '2026-12-02'), 59.002, 0.001, 'FFM-Median über 7 Tage, Ausreißer wirkt kaum');
+    t.nahe(C.fettfreieMasseMedian(ms, '2026-12-02', ms[4]), 59.002, 0.001, 'FFM-Median: Fallback unbenutzt, wenn Messungen im Fenster');
+    t.nahe(C.fettfreieMasseMedian(ms, '2026-12-20', ms[4]), 58.8, 0.001, 'FFM-Median: Fallback auf letzte Messung ohne Messung im Fenster');
+    t.gleich(C.fettfreieMasseMedian([], '2026-12-02', null), null, 'FFM-Median: leer = null');
+    t.gleich(C.fettfreieMasseMedian([{ datum: '2026-12-02', gewicht: null, bedingung: 'umfang' }, { datum: '2026-12-02', gewicht: 72 }], '2026-12-02'), null, 'FFM-Median: Umfang-Zeile und Zeile ohne KFA zählen nicht');
+    const prof = { geschlecht: 'm', groesse_cm: 182, geburtsjahr: 1992 };
+    const gm = C.grundumsatz(prof, ms[4], '2026-12-02', ms);
+    t.gleich(gm.katch, Math.round(370 + 21.6 * 59.002), 'grundumsatz: Katch mit FFM-Median');
+    const g0 = C.grundumsatz(prof, ms[4], '2026-12-02');
+    t.gleich(g0.katch, Math.round(370 + 21.6 * 58.8), 'grundumsatz ohne Messungsliste: unverändert (letzte Messung)');
+    t.gleich(C.grundumsatz(prof, { gewicht: 72 }, '2026-12-02', [{ datum: '2026-12-01', gewicht: 72 }]).katch, null, 'grundumsatz: ohne KFA weiterhin kein Katch');
+    const tz = C.tagesziele({ profil: prof, messung: ms[4], tag: { aktive_kcal: 800 }, trainings: [], datum: '2026-12-02', messungen: ms });
+    t.gleich(tz.umsatz.quelle, 'watch', 'tagesziele reicht messungen durch (Watch-Umsatz)');
+    t.gleich(tz.grundumsatz.katch, gm.katch, 'tagesziele: Katch aus FFM-Median');
+  }
+  {
+    const liste = [
+      { datum: '2026-12-02', ruhe_kcal: 900 },    // heute: ignoriert (unvollständig)
+      { datum: '2026-12-01', ruhe_kcal: 1850 }, { datum: '2026-11-30', ruhe_kcal: 1802 }, { datum: '2026-11-29', ruhe_kcal: 1876 },
+      { datum: '2026-11-28', ruhe_kcal: 300 },    // unplausibel
+      { datum: '2026-11-27', ruhe_kcal: null },
+    ];
+    const r = C.ruheCheck(1667, liste, '2026-12-02');
+    t.gleich(r.apple_median, 1850, 'ruheCheck: Median 1850 (heute, <800 und null ignoriert)');
+    t.gleich(r.tage, 3, 'ruheCheck: 3 Tage');
+    t.gleich(r.abweichung_prozent, 11, 'ruheCheck: (1850-1667)/1667 = +11,0 %');
+    t.gleich(r.hinweis, null, 'ruheCheck: 11 % -> kein Hinweis');
+    const r2 = C.ruheCheck(1500, liste, '2026-12-02');
+    t.wahr(r2.abweichung_prozent > 15 && /über/.test(r2.hinweis), 'ruheCheck: > 15 % -> Hinweis (über)');
+    t.wahr(/unter/.test(C.ruheCheck(2300, liste, '2026-12-02').hinweis), 'ruheCheck: < -15 % -> Hinweis (unter)');
+    const viele = Array.from({ length: 10 }, (_, i) => ({ datum: C.addTage('2026-12-01', -i), ruhe_kcal: i < 7 ? 1800 : 4000 }));
+    t.gleich(C.ruheCheck(1700, viele, '2026-12-02').tage, 7, 'ruheCheck: höchstens 7 Tage (neueste)');
+    t.gleich(C.ruheCheck(1700, [], '2026-12-02'), { apple_median: null, abweichung_prozent: null, hinweis: null, tage: 0 }, 'ruheCheck: ohne Daten alles null');
+    t.gleich(C.ruheCheck(1700, [{ datum: '2026-12-01', ruhe_kcal: '1800' }], '2026-12-02').apple_median, 1800, 'ruheCheck: Text-Zahl wird akzeptiert');
+  }
+
   // ------------------------------------------------------------ Zahlen und Datum
   t.gruppe('Zahlen und Datum');
   t.gleich(C.zahl('87,9'), 87.9, 'zahl("87,9") = 87.9');
@@ -71,11 +118,19 @@ export default function (t) {
   t.nahe(C.schritteKcal(5000, 140), 400, 0.001, '5000 Schritte bei 140 kg = 400 kcal');
   t.nahe(C.schritteKcal(0, 70), 0, 0.001, '0 Schritte = 0 kcal');
   const uw = C.gesamtumsatz({ bmr: 1850, aktiveKcal: 600, schritte: 9000, gewicht: 88 });
-  t.gleich(uw.wert, 2330, 'Watch: 1850 + 600*0,8 = 2330');
+  t.gleich(uw.wert, 2533, 'Watch: (1850 + 600*0,8) / 0,92 = 2532,6 -> 2533');
+  t.gleich([uw.bmr, uw.aktiv, uw.tef], [1850, 480, 203], 'Watch: Teilwerte bmr 1850, aktiv 480, TEF 202,6 -> 203');
+  t.nahe(uw.bmr + uw.aktiv + uw.tef, uw.wert, 1, 'Watch: Teilwerte summieren auf den Umsatz');
+  t.nahe(uw.tef / uw.wert, 0.08, 0.001, 'Watch: TEF = 8 % des Umsatzes (Energiegleichgewicht)');
+  t.gleich(C.EVIDENZ.faktorAktiv, 0.8, 'EVIDENZ.faktorAktiv 0,8');
+  const un = C.gesamtumsatz({ bmr: 1667, aktiveKcal: 800, gewicht: 72 });
+  t.gleich(un.wert, 2508, 'Nutzerfall: (1667 + 640) / 0,92 = 2507,6 -> 2508');
+  t.gleich(C.gesamtumsatz({ bmr: 1800, aktiveKcal: 3600, gewicht: 70 }).tef, null, 'über 3500 aktive kcal: Schätzzweig ohne TEF-Aufschlag');
   t.gleich(uw.quelle, 'watch', 'Watch: quelle watch');
   const us = C.gesamtumsatz({ bmr: 1800, aktiveKcal: null, schritte: 8000, gewicht: 70, trainings: [{ art: 'kraft', minuten: 60 }] });
   t.gleich(us.wert, 3030, 'ohne Watch: 1800*1,35 + 320 + 280 = 3030');
   t.gleich(us.quelle, 'schaetzung', 'ohne Watch: quelle schaetzung');
+  t.gleich([us.aktiv, us.tef], [null, null], 'ohne Watch: kein separater TEF (steckt im Faktor 1,35)');
   t.gleich(C.gesamtumsatz({ bmr: 1800, aktiveKcal: 0, schritte: 0, gewicht: 70 }).quelle, 'schaetzung', 'aktive kcal 0 zählt nicht als Watch');
   t.gleich(C.gesamtumsatz({ bmr: 1800, aktiveKcal: 0, schritte: 0, gewicht: 70 }).wert, 2430, 'aktive kcal 0: 1800*1,35 = 2430');
   t.gleich(C.gesamtumsatz({ bmr: null, aktiveKcal: 600 }).quelle, 'fehlt', 'ohne BMR: quelle fehlt');

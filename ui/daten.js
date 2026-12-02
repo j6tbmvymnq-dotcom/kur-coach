@@ -71,7 +71,7 @@ export async function ladeTag(datum = calc.isoDatum()) {
   const tag = tageswerte || {};
   const messung = letzteMessung(messungen);
   const readiness = await ladeReadiness(datum, tag);
-  const ziele = calc.tagesziele({ profil: profil || {}, messung, tag, trainings, datum, readiness: readiness.ampel });
+  const ziele = calc.tagesziele({ profil: profil || {}, messung, tag, trainings, datum, readiness: readiness.ampel, messungen });
   const summe = calc.summeMahlzeiten(mahlzeiten);
   const trainingMin = calc.trainingsSumme(trainings);
   const kurtag = calc.kurTag(profil?.kur_start, datum, profil?.kur_tage || 21);
@@ -105,7 +105,7 @@ export async function zuWenigWarnung(d) {
   for (const off of [-2, -1]) {
     const dat = calc.addTage(d.datum, off);
     const [mz, tw, tr] = await Promise.all([db.byDatum('mahlzeiten', dat), db.get('tageswerte', dat), db.byDatum('trainings', dat)]);
-    const ziel = calc.tagesziele({ profil: d.profil, messung: d.messung, tag: tw || {}, trainings: tr, datum: dat }).kcal;
+    const ziel = calc.tagesziele({ profil: d.profil, messung: d.messung, tag: tw || {}, trainings: tr, datum: dat, messungen: d.messungen }).kcal;
     tage.push({ kcalIst: mz.length ? calc.summeMahlzeiten(mz).kcal : null, kcalZiel: ziel });
   }
   return calc.warnungZuWenig(tage);
