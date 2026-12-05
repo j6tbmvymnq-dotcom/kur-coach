@@ -421,6 +421,25 @@
       ]
     },
     {
+      "id": "dips",
+      "name": "Dips",
+      "kategorie": "brust",
+      "typ": "grund",
+      "geraet": "Barren",
+      "schrittweite_kg": 0,
+      "wdh_min": 6,
+      "wdh_max": 12,
+      "muskeln": [
+        "brust",
+        "trizeps",
+        "schulter-vorne"
+      ],
+      "alternativen": [
+        "brustpresse-maschine",
+        "trizeps-kabel"
+      ]
+    },
+    {
       "id": "plank",
       "name": "Plank",
       "kategorie": "rumpf",
@@ -539,6 +558,10 @@
           "saetze": 3
         },
         {
+          "id": "dips",
+          "saetze": 3
+        },
+        {
           "id": "seitheben-kh",
           "saetze": 4
         },
@@ -601,6 +624,10 @@
           "saetze": 3
         },
         {
+          "id": "dips",
+          "saetze": 3
+        },
+        {
           "id": "seitheben-kh",
           "saetze": 4
         },
@@ -638,7 +665,7 @@
           "saetze": 3
         },
         {
-          "id": "ausfallschritte-kh",
+          "id": "beinstrecker",
           "saetze": 2
         },
         {

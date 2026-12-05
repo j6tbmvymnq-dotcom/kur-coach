@@ -302,7 +302,20 @@ export async function session() {
     const { data } = await sb.auth.getSession();
     _session = data ? data.session : null;
   } catch { /* offline: gecachte Session behalten */ }
+  merkeKonto();
   return _session || null;
+}
+
+// Konto-Merker: wer einmal angemeldet war und sich nicht selbst abgemeldet hat, bleibt in der App,
+// auch wenn die Sitzung abläuft (Daten liegen lokal, die Queue wartet bis zur Neuanmeldung).
+const KONTO_KEY = 'kc-konto';
+function merkeKonto() {
+  try { if (_session?.user?.id) localStorage.setItem(KONTO_KEY, _session.user.id); } catch { /* egal */ }
+}
+/** true, wenn auf diesem Gerät ein Konto angemeldet war und nicht ausdrücklich abgemeldet wurde */
+export function kontoBekannt() {
+  if (demo) return false;
+  try { return !!localStorage.getItem(KONTO_KEY); } catch { return false; }
 }
 
 export function onAuth(cb) { authCbs.add(cb); return () => authCbs.delete(cb); }
@@ -366,6 +379,7 @@ export async function loginCode(email, code) {
 export async function logout() {
   if (demo) return;
   await init();
+  try { localStorage.removeItem(KONTO_KEY); } catch { /* egal */ }
   try { await sb.auth.signOut(); } catch { /* lokal trotzdem abmelden */ }
   _session = null;
   status.fehler = null;
@@ -687,6 +701,7 @@ export function init() {
       });
       sb.auth.onAuthStateChange((event, s) => {
         _session = s || null;
+        merkeKonto();
         meldeStatus();
         for (const cb of [...authCbs]) { try { cb(_session); } catch (e) { console.error(e); } }
         if (_session && (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'INITIAL_SESSION')) {

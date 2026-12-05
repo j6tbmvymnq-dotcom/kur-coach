@@ -234,9 +234,15 @@ async function kontoKarte(params) {
     try { await db.logout(); } catch (e) { toast(fehlerText(e)); }
     params.weiter?.();
   };
-  return karte('Konto',
-    h('p', null, db.istOnlineModus() ? `Angemeldet als ${email || 'unbekannt'}` : 'Demo-Modus – Daten nur auf diesem Gerät'),
-    db.istOnlineModus() ? h('button', { type: 'button', class: 'btn', onclick: abmelden }, 'Abmelden') : null);
+  // Bewusst zugeklappt und ganz unten: Abmelden braucht man praktisch nie (Schutz vor Fehltipps)
+  const online = db.istOnlineModus();
+  return h('details', { class: 'karte einst einst-details' },
+    h('summary', null, h('span', { class: 'klein-titel' }, 'Konto'), h('span', { class: 'sum-pfeil', html: icon('down', 20) })),
+    h('div', { class: 'einst-body' }, ...[
+      h('p', null, online ? `Angemeldet als ${email || 'unbekannt'}` : 'Demo-Modus – Daten nur auf diesem Gerät'),
+      online ? h('p', { class: 'muted klein-text' }, 'Abmelden ist nur nötig, wenn ein anderes Konto dieses Gerät nutzen soll. Läuft die Anmeldung ab, bleibt die App nutzbar und meldet sich oben in der Statusleiste.') : null,
+      online ? h('button', { type: 'button', class: 'btn', onclick: abmelden }, 'Abmelden') : null,
+    ].filter(Boolean)));
 }
 
 export async function render(el, params = {}) {
@@ -247,6 +253,6 @@ export async function render(el, params = {}) {
     h('h1', { class: 'titel gross' }, 'Mehr'),
     h('div', { class: 'spalten' },
       h('div', { class: 'spalte' }, zielKarte(profil), profilKarte(profil)),
-      h('div', { class: 'spalte' }, geraeteKarte(profil), zeigeAndroidErinnerungen(profil.einstellungen) ? erinnerungenKarte(profil) : null, checklistenKarte(), konto, diagnoseKarte(),
-        h('a', { href: '#/backend', class: 'zeilen-link' }, h('span', null, 'Daten & Sync'), h('span', { html: icon('right', 22) }))))));
+      h('div', { class: 'spalte' }, geraeteKarte(profil), zeigeAndroidErinnerungen(profil.einstellungen) ? erinnerungenKarte(profil) : null, checklistenKarte(), diagnoseKarte(),
+        h('a', { href: '#/backend', class: 'zeilen-link' }, h('span', null, 'Daten & Sync'), h('span', { html: icon('right', 22) })), konto))));
 }

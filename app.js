@@ -68,9 +68,13 @@ async function route() {
 
   let session = null, profil = null;
   try { session = await db.session(); } catch { session = null; }
-  if (session) { try { profil = await db.get('profil', 'me'); } catch { profil = null; } }
+  // Sitzung abgelaufen, aber nicht selbst abgemeldet: App bleibt nutzbar (lokale Daten), Anmelden über Statusleiste
+  const konto = !session && db.kontoBekannt();
+  if (session || konto) { try { profil = await db.get('profil', 'me'); } catch { profil = null; } }
+  if (teile[0] === 'anmelden' && session) history.replaceState(null, '', location.pathname + '#/heute');
 
-  if (!session) { modul = login; anzeigeName = 'login'; }
+  if (teile[0] === 'anmelden' && !session) { modul = login; anzeigeName = 'anmelden'; }
+  else if (!session && !konto) { modul = login; anzeigeName = 'login'; }
   else if (!profil?.einstellungen?.onboarding_fertig) { modul = onboarding; anzeigeName = 'onboarding'; }
   else {
     modul = ROUTEN[name];
@@ -125,6 +129,7 @@ function statusZeichnen(s) {
   const b = document.getElementById('statusleiste');
   let text, art;
   if (!db.istOnlineModus()) { text = 'Demo-Modus – Daten nur auf diesem Gerät'; art = 'demo'; }
+  else if (s.angemeldet === false && db.kontoBekannt()) { text = 'Anmeldung abgelaufen – tippen zum Anmelden'; art = 'fehler'; }
   else if (s.fehler) { text = 'Sync-Fehler – tippen zum Wiederholen'; art = 'fehler'; }
   else if (!s.online) { text = s.offen ? `Offline – ${s.offen} offen` : 'Offline'; art = 'offline'; }
   else if (s.offen > 0) { text = `${s.offen} offen – tippen zum Senden`; art = 'offen'; }
@@ -184,12 +189,23 @@ async function start() {
       h('p', { class: 'fehler' }, 'Die lokale Datenbank konnte nicht geöffnet werden.'), h('p', { class: 'muted' }, String(e?.message || e)))));
     return;
   }
-  document.getElementById('statusleiste').addEventListener('click', () => { db.sync().catch(() => {}); });
+  document.getElementById('statusleiste').addEventListener('click', () => {
+    if (db.syncStatus().angemeldet === false && db.kontoBekannt()) { location.hash = '#/anmelden'; return; }
+    db.sync().catch(() => {});
+  });
   kopfHoeheBeobachten();
   db.onSyncStatus(statusZeichnen);
   statusZeichnen(db.syncStatus());
   db.onChange(neuRendernPlanen);
-  db.onAuth(() => route());
+  // Nur neu zeichnen, wenn sich der Anmeldestatus wirklich ändert (nicht bei jedem Token-Refresh).
+  // Läuft die Sitzung ab (z. B. mitten im Training), bleibt die Ansicht stehen; die Statusleiste meldet es.
+  let warAngemeldet = null;
+  db.onAuth((s) => {
+    const jetzt = !!s;
+    if (jetzt === warAngemeldet) return;
+    warAngemeldet = jetzt;
+    if (jetzt || !db.kontoBekannt()) route();
+  });
   window.addEventListener('hashchange', route);
   swRegistrieren();
   route();

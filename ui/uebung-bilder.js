@@ -484,6 +484,21 @@ const HAENGT = LEN.oa + LEN.ua - 0.1;
   };
 }
 
+// 23b Dips am Barren (Seitenansicht, Blick nach rechts): Start = Arme gestreckt, Ende = Ellbogen ~90°, leichte Vorlage
+{
+  const G = [100, 82], ARM = LEN.oa + LEN.ua - 0.4;
+  const S0 = [G[0] + 1, G[1] - ARM], S1 = [111, 67];
+  const huefte = (s, r) => plus(s, r + 180, LEN.rumpf);
+  const pose = (s, r) => ({ h: huefte(s, r), r, hand: G, bein: [100, 150], fa: 185 });
+  D.dips = {
+    text: 'Hände auf die Holme, Arme gestreckt, Oberkörper leicht nach vorn: tief absenken, bis die Oberarme etwa waagerecht sind, dann wieder hochdrücken.',
+    start: pose(S0, -88), ende: pose(S1, -66),
+    kontakte: [['s', 'hand', G], ['e', 'hand', G]],
+    geraet: () => Pd([60, 84], [140, 84], 5) + Lg([66, 86], [66, F], 3) + Lg([134, 86], [134, F], 3) + Bo(),
+    pfeil: () => [[[150, 46], [150, 70], 0]],
+  };
+}
+
 // 24 Plank (statisch)
 {
   const sh = [83, 115], r = 9, hip = plus(sh, r, LEN.rumpf);
