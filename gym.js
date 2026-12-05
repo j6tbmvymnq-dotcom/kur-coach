@@ -39,7 +39,9 @@ export async function ladeUebungen(db) {
   const liste = mergeKatalog(k.uebungen, ov);
   // Planänderungen aus dem Claude-Projekt (KURLOG "plan") überschreiben einzelne Vorlagen
   const planVorlagen = profil?.einstellungen?.plan?.vorlagen || {};
-  return { liste, map: new Map(liste.map((u) => [u.id, u])), vorlagen: { ...(k.vorlagen || {}), ...planVorlagen }, gym: profil?.einstellungen?.gym || {} };
+  // Zusatz-Einheiten (außerhalb der Rotation): Grundbestand aus uebungen.json "zusatz" + KURLOG plan.zusatz
+  const zusatz = { ...(k.zusatz || {}), ...(profil?.einstellungen?.plan?.zusatz || {}) };
+  return { liste, map: new Map(liste.map((u) => [u.id, u])), vorlagen: { ...(k.vorlagen || {}), ...planVorlagen }, zusatz, gym: profil?.einstellungen?.gym || {} };
 }
 
 /** Zeile für db.put('uebungen', …): Katalogwerte + bestehender Override + Änderungen, nur Tabellenspalten */

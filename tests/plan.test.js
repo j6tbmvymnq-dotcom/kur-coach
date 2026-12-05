@@ -63,5 +63,15 @@ export default function (t) {
     t.gleich(e.plan.vorlagen['ok-a'].uebungen, [{ id: 'latzug', saetze: 4 }], 'Vorlage im Profil gespeichert');
     t.wahr(e.ziel_modus === 'rekomposition', 'andere Einstellungen bleiben erhalten');
     t.wahr(e.plan.verlauf.length === 1 && e.plan.stand.startsWith('2026-11-27'), 'Verlauf und Stand gespeichert');
+    t.gruppe('Zusatz-Einheiten');
+    const z = pruefePlan({ zusatz: { 'gk-test': { name: 'Ganzkörper Test', uebungen: [{ id: 'latzug', saetze: 2 }, { id: 'xyz', saetze: 2 }] }, 'ok-a': { name: 'X', uebungen: [{ id: 'latzug' }] } } }, KAT, VORL, {});
+    t.gleich(z.zusatz['gk-test'].uebungen, [{ id: 'latzug', saetze: 2 }], 'Zusatz geprüft, Unbekanntes raus');
+    t.wahr(!z.zusatz['ok-a'] && z.warnungen.some((w) => w.includes('Rotations-Einheit')), 'Rotations-Key als Zusatz abgelehnt');
+    t.wahr(!Object.keys(z.vorlagen).length, 'Zusatz landet nicht in der Rotation');
+    t.wahr(z.aenderungen.some((a) => a.startsWith('Neue Zusatz-Einheit Ganzkörper Test')), 'Änderungstext');
+    return speicherePlan(z, fakeDb, new Date('2026-11-28T08:00:00Z')).then(() => {
+      const p2 = speicher.profil.me.einstellungen.plan;
+      t.wahr(!!p2.zusatz['gk-test'] && !!p2.vorlagen['ok-a'] && p2.verlauf.length === 2, 'Zusatz gespeichert, Vorlagen bleiben');
+    });
   });
 }

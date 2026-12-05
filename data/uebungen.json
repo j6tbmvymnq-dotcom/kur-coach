@@ -652,6 +652,20 @@
       ]
     }
   },
+  "zusatz": {
+    "gk-ausgleich": {
+      "name": "Ganzkörper Ausgleich",
+      "uebungen": [
+        { "id": "rumaenisches-kreuzheben-kh", "saetze": 3 },
+        { "id": "bankdruecken-kh", "saetze": 3 },
+        { "id": "beinbeuger-liegend", "saetze": 2 },
+        { "id": "face-pulls", "saetze": 2 },
+        { "id": "bizeps-kabel", "saetze": 2 },
+        { "id": "trizeps-kabel", "saetze": 2 },
+        { "id": "cable-crunch", "saetze": 2 }
+      ]
+    }
+  },
   "heimplan": {
     "heim-a": {
       "name": "Ganzkörper A",

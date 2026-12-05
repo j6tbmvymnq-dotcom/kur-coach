@@ -265,7 +265,7 @@ export function kurlogSheet() {
       if (norm.plan) {
         try {
           const k = await gym.ladeUebungen(db);
-          norm.planGeprueft = pruefePlan(norm.plan, k.map, k.vorlagen);
+          norm.planGeprueft = pruefePlan(norm.plan, k.map, k.vorlagen, k.zusatz);
           warn.push(...norm.planGeprueft.warnungen);
           planTeile = [h('p', null, h('strong', null, 'Planänderung')),
             h('ul', { class: 'plan-aenderungen' }, ...norm.planGeprueft.aenderungen.map((a) => h('li', null, a))),

@@ -41,7 +41,7 @@ export async function render(el) {
 
   try {
     const k = await gym.ladeUebungen(db);
-    S.liste = k.liste; S.vorlagen = k.vorlagen;
+    S.liste = k.liste; S.vorlagen = k.vorlagen; S.zusatz = k.zusatz || {};
     S.katalog = k.map;
     S.basis = new Map((await gym.ladeKatalog()).uebungen.map((u) => [u.id, u]));
   } catch (e) {
@@ -82,7 +82,7 @@ async function zeigeStart(S) {
       const profil = await d.get('profil', 'me');
       const kt = calc.kurTag(profil?.kur_start, calc.isoDatum(), profil?.kur_tage ?? 21);
       const abzug = kt.status === 'laeuft' && kt.tag <= 7 ? 1 : 0;
-      const t = await gym.startTraining(d, key, S.vorlagen, new Date(), abzug);
+      const t = await gym.startTraining(d, key, { ...S.vorlagen, ...S.zusatz }, new Date(), abzug);
       await zeigeSession(S, t);
     } catch (e) { toast('Start fehlgeschlagen: ' + fehlerText(e)); }
   };
@@ -100,6 +100,10 @@ async function zeigeStart(S) {
       h('span', { html: icon('play', 22) }), ` ${v.name}`, key === naechste ? h('span', { class: 'start-tag' }, 'Nächstes') : null);
   });
 
+  // Zusatz-Einheiten: eigene Knöpfe, zählen nicht für die Rotation (vorlage-Key ist kein Rotations-Key)
+  const zusatzKnoepfe = Object.entries(S.zusatz || {}).filter(([key]) => !S.vorlagen[key]).map(([key, v]) =>
+    h('button', { type: 'button', class: 'btn', onclick: () => start(key) }, h('span', { html: icon('play', 22) }), ` ${v.name}`, h('span', { class: 'start-tag' }, 'Extra')));
+
   const profil = await d.get('profil', 'me');
   const plan = profil?.einstellungen?.plan;
   const exportKopieren = async () => {
@@ -112,7 +116,7 @@ async function zeigeStart(S) {
     if (!confirm('Plan-Anpassungen verwerfen und den Grundplan wiederherstellen?')) return;
     await planZuruecksetzen(d);
     toast('Grundplan wiederhergestellt');
-    const k = await gym.ladeUebungen(d); S.vorlagen = k.vorlagen;
+    const k = await gym.ladeUebungen(d); S.vorlagen = k.vorlagen; S.zusatz = k.zusatz || {};
     zeigeStart(S);
   };
   const letzteAenderung = plan?.verlauf?.[plan.verlauf.length - 1];
@@ -143,6 +147,7 @@ async function zeigeStart(S) {
     h('div', { class: 'karte' },
       h('div', { class: 'klein-titel' }, 'Training starten'),
       ...vorlagenKnoepfe,
+      ...zusatzKnoepfe,
       h('button', { type: 'button', class: 'btn', onclick: () => start(null) }, h('span', { html: icon('plus', 22) }), ' Frei'),
       zeigeIOSHinweise(plattformEinst()) ? h('p', { class: 'muted klein-text' }, 'Watch: „Krafttraining“ vorher starten.') : null),
     volumenKarte(vol),

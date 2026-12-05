@@ -116,8 +116,8 @@ const UEB_FELDER = ['name', 'kategorie', 'typ', 'geraet', 'einstellung', 'notiz'
  * roh = { vorlagen: { key: { name?, uebungen: [{id, saetze}] } }, uebungen: [{id, name?, wdh_min?, wdh_max?, ...}], begruendung }
  * -> { vorlagen, uebungen, begruendung, aenderungen: [text], warnungen: [text] }
  */
-export function pruefePlan(roh, katalogMap, vorlagenAktuell = {}) {
-  const out = { vorlagen: {}, uebungen: [], begruendung: roh?.begruendung ? String(roh.begruendung) : '', aenderungen: [], warnungen: [] };
+export function pruefePlan(roh, katalogMap, vorlagenAktuell = {}, zusatzAktuell = {}) {
+  const out = { vorlagen: {}, zusatz: {}, uebungen: [], begruendung: roh?.begruendung ? String(roh.begruendung) : '', aenderungen: [], warnungen: [] };
   if (!roh || typeof roh !== 'object') { out.warnungen.push('Plan: kein gültiger Block.'); return out; }
   const neueIds = new Map();
   for (const u of Array.isArray(roh.uebungen) ? roh.uebungen : []) {
@@ -141,10 +141,14 @@ export function pruefePlan(roh, katalogMap, vorlagenAktuell = {}) {
       out.aenderungen.push(`${name}: ${bekannt.wdh_min}–${bekannt.wdh_max} → ${z.wdh_min ?? bekannt.wdh_min}–${z.wdh_max ?? bekannt.wdh_max} Wdh`);
     }
   }
-  const vl = roh.vorlagen && typeof roh.vorlagen === 'object' ? roh.vorlagen : {};
+  // vorlagen = Studio-Rotation; zusatz = Einzel-Einheiten außerhalb der Rotation (z. B. Ganzkörper-Ausgleich)
+  const bereiche = [['vorlagen', vorlagenAktuell, ''], ['zusatz', zusatzAktuell, 'Zusatz-']];
+  for (const [feld, aktuell, praefix] of bereiche) {
+  const vl = roh[feld] && typeof roh[feld] === 'object' ? roh[feld] : {};
   for (const [key, v] of Object.entries(vl)) {
+    if (feld === 'zusatz' && vorlagenAktuell[key]) { out.warnungen.push(`Plan: Zusatz-Einheit „${key}“ heißt wie eine Rotations-Einheit, übersprungen.`); continue; }
     if (!v || !Array.isArray(v.uebungen) || !v.uebungen.length) { out.warnungen.push(`Plan: Vorlage „${key}“ ohne Übungen übersprungen.`); continue; }
-    const alt = vorlagenAktuell[key];
+    const alt = aktuell[key];
     const name = v.name ? String(v.name) : alt?.name;
     if (!name) { out.warnungen.push(`Plan: neue Vorlage „${key}“ ohne Namen übersprungen.`); continue; }
     const liste = [];
@@ -154,9 +158,9 @@ export function pruefePlan(roh, katalogMap, vorlagenAktuell = {}) {
       liste.push({ id, saetze: ganz(p.saetze, 1, 8) ?? 3 });
     }
     if (!liste.length) continue;
-    out.vorlagen[key] = { name, uebungen: liste };
+    out[feld][key] = { name, uebungen: liste };
     const nm = (id) => neueIds.get(id)?.name || katalogMap.get(id)?.name || id;
-    if (!alt) { out.aenderungen.push(`Neue Einheit ${name}: ` + liste.map((p) => `${nm(p.id)} ${p.saetze}`).join(', ')); continue; }
+    if (!alt) { out.aenderungen.push(`Neue ${praefix}Einheit ${name}: ` + liste.map((p) => `${nm(p.id)} ${p.saetze}`).join(', ')); continue; }
     const altMap = new Map((alt.uebungen || []).map((p) => [p.id, p.saetze]));
     const neuMap = new Map(liste.map((p) => [p.id, p.saetze]));
     const d = [];
@@ -168,7 +172,8 @@ export function pruefePlan(roh, katalogMap, vorlagenAktuell = {}) {
     const reihenfolgeNeu = liste.map((p) => p.id).filter((id) => altMap.has(id)).join();
     const reihenfolgeAlt = [...altMap.keys()].filter((id) => neuMap.has(id)).join();
     if (!d.length && reihenfolgeNeu !== reihenfolgeAlt) d.push('Reihenfolge geändert');
-    if (d.length) out.aenderungen.push(`${name}: ${d.join('; ')}`);
+    if (d.length) out.aenderungen.push(`${praefix}${name}: ${d.join('; ')}`);
+  }
   }
   if (!out.aenderungen.length && !out.warnungen.length) out.aenderungen.push('Plan: keine Änderung gegenüber dem aktuellen Stand.');
   return out;
@@ -187,13 +192,15 @@ export async function speicherePlan(geprueft, db, jetzt = new Date()) {
       n++;
     }
   }
-  if (Object.keys(geprueft.vorlagen).length) {
+  const zusatz = geprueft.zusatz || {};
+  if (Object.keys(geprueft.vorlagen).length || Object.keys(zusatz).length) {
     const p = (await db.get('profil', 'me')) || {};
     const altPlan = p.einstellungen?.plan || {};
     const verlauf = [...(altPlan.verlauf || []), { am: jetzt.toISOString(), begruendung: geprueft.begruendung, aenderungen: geprueft.aenderungen }].slice(-10);
-    await db.patch('profil', 'me', { einstellungen: { ...(p.einstellungen || {}),
-      plan: { vorlagen: { ...(altPlan.vorlagen || {}), ...geprueft.vorlagen }, stand: jetzt.toISOString(), verlauf } } });
-    n += Object.keys(geprueft.vorlagen).length;
+    const plan = { ...altPlan, vorlagen: { ...(altPlan.vorlagen || {}), ...geprueft.vorlagen }, stand: jetzt.toISOString(), verlauf };
+    if (Object.keys(zusatz).length || altPlan.zusatz) plan.zusatz = { ...(altPlan.zusatz || {}), ...zusatz };
+    await db.patch('profil', 'me', { einstellungen: { ...(p.einstellungen || {}), plan } });
+    n += Object.keys(geprueft.vorlagen).length + Object.keys(zusatz).length;
   }
   return n;
 }
