@@ -626,7 +626,8 @@ export async function render(el) {
   const hatKur = !!D.profil.kur_start;
   if (!hatKur) S.modus = '7';
   const zr = st.zeitraum(D.profil, heute, S.modus === 'gesamt' ? 'kur' : S.modus);
-  const gesamtOk = st.gesamtAchseMoeglich(zr, heute);
+  // „Ganze Kur“ immer am Kur-Zeitraum prüfen, sonst verschwindet der Knopf in der 7-Tage-Ansicht
+  const gesamtOk = hatKur && st.gesamtAchseMoeglich(S.modus === '7' ? st.zeitraum(D.profil, heute, 'kur') : zr, heute);
   if (S.modus === 'gesamt' && !gesamtOk) S.modus = 'kur';
   const ax = st.achsenTage(zr, heute, S.modus === 'gesamt');
   const alleDaten = st.datenListe(calc.addTage(zr.von, -14), zr.bis);
