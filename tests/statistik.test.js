@@ -1,5 +1,5 @@
 import { schlafKonsistenz, wochenBericht, achsenTage, gesamtAchseMoeglich, umfangReihe, umfangKennzahlen, muskelkaterText, feedbackText, bedingungText, zeitraum, datenListe, baueTage, ewma, tempoProWoche, trefferTage, streakTage, besterTag, vergleich, wochenvergleich,
-  kraftReihen, saetzeProTag, wochenSaetze, kraftTag, rekorde, meilensteine, meilensteinTage, baseline, nachDatum } from '../statistik.js';
+  datenFenster, engeGrenzen, kraftReihen, saetzeProTag, wochenSaetze, kraftTag, rekorde, meilensteine, meilensteinTage, baseline, nachDatum } from '../statistik.js';
 import { baueHistorie } from '../gym.js';
 
 const PROFIL = { geschlecht: 'm', geburtsjahr: 1990, groesse_cm: 180, kur_start: '2026-11-25', kur_tage: 21, einstellungen: {} };
@@ -187,4 +187,14 @@ export default async function (t) {
     const leer = wochenBericht({ tage: [], trend: [], heute: '2026-11-29' });
     t.gleich([leer.tempoKg, leer.schlafH, leer.protein, leer.treffer, leer.stimmung, leer.verhaeltnis, leer.saetze], [null, null, null, null, null, null, []], 'Wochenbericht ohne Daten: alles leer');
   }
+  t.gruppe('Statistik: Datenfenster und enge Grenzen');
+  t.gleich(datenFenster([null, 1, null, 2, null]), [1, 4], 'datenFenster: erster bis letzter Wert (für slice)');
+  t.gleich(datenFenster([null, null]), null, 'datenFenster ohne Werte');
+  t.gleich(datenFenster([5]), [0, 1], 'datenFenster mit einem Wert');
+  const eg = engeGrenzen([90.1, 90.9, 90.5], 1, 4);
+  t.wahr(eg.min <= 90.1 && eg.max >= 90.9, 'engeGrenzen umschließen die Werte');
+  t.wahr(eg.max - eg.min >= 1 - 1e-9, 'engeGrenzen: Mindestspanne');
+  t.wahr(eg.ticks.length >= 2 && eg.ticks.every((v) => v >= eg.min - 1e-9 && v <= eg.max + 1e-9), 'engeGrenzen: Ticks im Bereich');
+  t.gleich(engeGrenzen([], 1).ticks, [0, 1], 'engeGrenzen ohne Werte');
+  t.wahr(engeGrenzen([100, 200]).max - engeGrenzen([100, 200]).min < 130, 'engeGrenzen nicht auf 0 aufgeblasen');
 }

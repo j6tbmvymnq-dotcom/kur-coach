@@ -706,3 +706,72 @@ body.im-training .toast { bottom: calc(var(--sa-bottom) + 100px); }
 /* Schritte-Korrektur (Sheet) */
 .korrektur-block { margin-top: 12px; display: flex; flex-direction: column; gap: 10px; }
 .korrektur-aktiv { margin-top: 10px; padding: 12px; border-radius: 12px; background: var(--karte-2, rgba(255,255,255,.06)); display: flex; flex-direction: column; gap: 10px; }
+
+/* Analyse im Vollbild (ui/analyse.js) */
+.an-start { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 64px; padding: 12px 16px; border: 1px solid var(--accent); border-radius: var(--radius); background: var(--accent-dunkel); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.an-start-ico { color: var(--accent); }
+.an-start-text { display: flex; flex-direction: column; flex: 1; min-width: 0; gap: 2px; }
+.an-start-text .muted { font-size: 13px; }
+.an-start-pfeil { color: var(--accent); }
+.an-overlay { position: fixed; inset: 0; z-index: 95; display: flex; flex-direction: column; background: var(--bg); color: var(--text); overflow: hidden; overscroll-behavior: contain; padding: var(--sa-top) var(--sa-right) var(--sa-bottom) var(--sa-left); }
+.an-oben { flex: none; padding: 0 12px; display: flex; flex-direction: column; gap: 8px; }
+.an-kopf { display: flex; align-items: center; justify-content: space-between; min-height: 48px; }
+.an-titel { font-size: 22px; }
+.an-x { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border: 0; border-radius: 12px; background: var(--card); color: var(--text); cursor: pointer; }
+.an-ctrl { display: flex; flex-wrap: wrap; gap: 8px; }
+.an-seg .seg-btn { min-width: 0; padding: 6px 12px; font-size: 14px; }
+.an-nur { display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px; color: var(--muted); font-size: 14px; }
+.an-chips { display: flex; flex-wrap: nowrap; gap: 8px; overflow-x: auto; padding: 2px 0 4px; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+.an-chips::-webkit-scrollbar { display: none; }
+.an-chips.gedimmt .an-chip { opacity: .55; }
+.an-chip { flex: none; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border: 1px solid var(--linie); border-radius: 22px; background: var(--card); color: var(--muted); font: inherit; font-size: 15px; cursor: pointer; white-space: nowrap; }
+.an-chip.aktiv { border-color: var(--accent); color: var(--text); background: var(--card2); }
+.an-chip-alle { color: var(--accent); font-weight: 600; }
+.an-punkt { flex: none; width: 10px; height: 10px; border-radius: 50%; }
+.an-hint { font-size: 13px; color: var(--orange); }
+.an-fokus { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--linie); border-radius: 12px; background: var(--card); }
+.an-fokus-text { flex: 1; min-width: 0; font-size: 13px; line-height: 1.35; }
+.an-knopf { flex: none; min-height: 44px; padding: 0 14px; border: 1px solid var(--accent); border-radius: 12px; background: transparent; color: var(--accent); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.an-chartbox { flex: 0 0 46%; min-height: 220px; display: flex; flex-direction: column; padding: 0 12px; }
+.an-tafel-box { flex: none; overflow: hidden; }
+.an-tafel-kopf { height: 26px; line-height: 26px; font-size: 14px; font-weight: 650; }
+.an-tafel { display: grid; gap: 0 6px; max-height: calc(100% - 26px); overflow-y: auto; }
+.an-te { display: flex; align-items: center; gap: 8px; height: 46px; min-width: 0; padding: 2px 6px; border: 1px solid transparent; border-radius: 10px; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.an-te.aktiv { border-color: var(--text); background: var(--card2); }
+.an-te-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.15; }
+.an-te-name { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.an-te-wert { font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.an-te-datum { display: block; min-height: 12px; font-size: 10px; line-height: 12px; color: var(--muted); white-space: nowrap; }
+.an-plot { position: relative; flex: 1 1 0; min-height: 0; overflow: hidden; }
+.an-plot.an-plot-unter { overflow-y: auto; overscroll-behavior: contain; }
+.an-svg { display: block; max-width: 100%; }
+.an-mini.gedimmt { opacity: .35; }
+.an-leer { padding: 24px 8px; text-align: center; }
+.an-rest { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 12px 12px 24px; border-top: 1px solid var(--linie); }
+.an-rest-titel { font-size: 18px; margin: 0 0 10px; }
+.an-z-liste { display: flex; flex-direction: column; gap: 8px; }
+.an-z { border: 1px solid var(--linie); border-radius: 14px; background: var(--card); }
+.an-z.offen { border-color: var(--accent); }
+.an-z-kopf { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; width: 100%; min-height: 56px; padding: 10px 14px; border: 0; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.an-z-titel { font-weight: 650; font-size: 15px; }
+.an-z-befund { font-size: 14px; color: var(--text); }
+.an-z-meta { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+.an-etikett { padding: 1px 9px; border-radius: 10px; font-weight: 650; background: var(--card2); }
+.an-etikett.auffaellig { color: var(--accent); border: 1px solid var(--accent); }
+.an-etikett.tendenz { color: var(--gelb); border: 1px solid var(--gelb); }
+.an-wolke { padding: 0 10px 12px; max-width: 420px; }
+.an-mehr { margin-top: 12px; }
+.an-mehr > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: var(--muted); }
+.an-mehr[open] > summary { margin-bottom: 8px; }
+.an-fuss { margin-top: 14px; font-size: 13px; line-height: 1.4; }
+.an-leer-z { padding: 4px 0 8px; }
+@media (max-height: 500px) {
+  .an-overlay { overflow-y: auto; }
+  .an-oben { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+  .an-kopf { gap: 12px; }
+  .an-chips { flex: 1 1 100%; }
+  .an-chartbox { flex: none; height: calc(100dvh - 120px - var(--sa-top) - var(--sa-bottom)); min-height: 200px; }
+  .an-rest { flex: none; overflow: visible; }
+}
+
+.an-overlay, .chart-svg { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }

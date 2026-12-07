@@ -8,6 +8,7 @@ import { icon } from './icons.js';
 import { h, zf, zf1, pad2 } from './util.js';
 import { messungenProTag } from './daten.js';
 import { sheet } from './sheet.js';
+import { oeffneAnalyse } from './analyse.js';
 import { videoBlock } from './heute.js';
 import { chart, miniRingSvg, ringSvg, sternSvg, schoeneGrenzen, FARBEN } from './charts.js';
 
@@ -327,6 +328,34 @@ function umfangBloecke() {
   ];
 }
 
+// ---------------------------------------------------------------- Analyse im Vollbild
+/** Tage erst beim Klick berechnen: vom ersten Tag mit Daten (höchstens 90 Tage zurück) bis heute */
+function analyseTage() {
+  const { D, roh, saetzeTag, heute } = CTX;
+  const datums = [];
+  for (const arr of [D.tageswerte, D.mahlzeiten, D.trainings, D.messungen]) for (const r of arr) if (r && !r.geloescht && r.datum) datums.push(r.datum);
+  const fruehest = calc.addTage(heute, -90);
+  const erster = datums.length ? datums.reduce((a, b) => (a < b ? a : b)) : heute;
+  const von = erster < fruehest ? fruehest : (erster > heute ? heute : erster);
+  const tageAlle = st.baueTage(roh, st.datenListe(von, heute), heute);
+  tageAlle.forEach((t) => { t.saetze = saetzeTag.get(t.datum) || 0; });
+  let tageKur = [];
+  const ks = D.profil.kur_start;
+  if (ks) {
+    const bis = st.zeitraum(D.profil, heute, 'kur').bis;
+    const ende = bis < heute ? bis : heute;
+    tageKur = tageAlle.filter((t) => t.datum >= ks && t.datum <= ende);
+  }
+  return { tageKur, tageAlle, heute };
+}
+
+function analyseKnopf() {
+  return h('button', { type: 'button', class: 'an-start', onclick: () => oeffneAnalyse(analyseTage()) },
+    h('span', { class: 'an-start-ico', html: icon('vollbild', 24) }),
+    h('span', { class: 'an-start-text' }, h('strong', null, 'Analyse im Vollbild'), h('span', { class: 'muted' }, 'Werte vergleichen und Zusammenhänge entdecken')),
+    h('span', { class: 'an-start-pfeil', html: icon('right', 20) }));
+}
+
 function koerper() {
   const { trendAll, zr, alleMess } = CTX;
   const t = T();
@@ -341,18 +370,22 @@ function koerper() {
     const jetzt = imZeitraum[imZeitraum.length - 1];
     const aenderung = jetzt.trend - vor.trend;
     const tempo = st.tempoProWoche(trendAll);
-    const alle = imZeitraum.flatMap((p) => [p.wert, p.trend]);
-    const g = schoeneGrenzen(Math.min(...alle) - 0.5, Math.max(...alle) + 0.5, 4);
+    // Nur der Abschnitt mit Messwerten (X) und eng um die Werte (Y), damit Details erkennbar sind
+    const ausschnitt = (map) => { const f = st.datenFenster(t.map((x) => map.get(x.datum)?.wert ?? null)); return f ? t.slice(...f) : t; };
+    const achse = (tage) => { const d = tage.map((x) => x.datum); return { datums: d, labels: xLabels(d) }; };
+    const tg = ausschnitt(trendMap);
+    const g = st.engeGrenzen(imZeitraum.flatMap((p) => [p.wert, p.trend]), 1.5);
     const cG = mkChart({
+      ...achse(tg), hoehe: 190,
       y: { ...g, fmt: (v) => zf1(v) },
       ebenen: [
-        { art: 'linie', werte: t.map((x) => trendMap.get(x.datum)?.wert ?? null), farbe: 'var(--accent)', ohneLinie: true, punkte: 'blass' },
-        { art: 'linie', werte: t.map((x) => trendMap.get(x.datum)?.trend ?? null), farbe: 'var(--accent)', breite: 2.5, verbinde: true, punkte: 'keine' },
+        { art: 'linie', werte: tg.map((x) => trendMap.get(x.datum)?.wert ?? null), farbe: 'var(--accent)', ohneLinie: true, punkte: 'blass' },
+        { art: 'linie', werte: tg.map((x) => trendMap.get(x.datum)?.trend ?? null), farbe: 'var(--accent)', breite: 2.5, verbinde: true, punkte: 'keine' },
       ],
-      marker: { werte: t.map((x) => trendMap.get(x.datum)?.trend ?? null), farbe: 'var(--accent)' },
+      marker: { werte: tg.map((x) => trendMap.get(x.datum)?.trend ?? null), farbe: 'var(--accent)' },
       tafel: (i) => {
-        const p = trendMap.get(t[i].datum);
-        return { titel: dkw(t[i].datum), text: p ? `${zf1(p.wert)} kg · Trend ${zf1(p.trend)} kg` : 'keine Messung' };
+        const p = trendMap.get(tg[i].datum);
+        return { titel: dkw(tg[i].datum), text: p ? `${zf1(p.wert)} kg · Trend ${zf1(p.trend)} kg` : 'keine Messung' };
       },
       aria: `Gewicht: Trend ${zf1(jetzt.trend)} kg, ${vz(aenderung, zf1)} kg seit Beginn des Zeitraums`,
       tabelle: tabelle(['Gewicht kg', 'Trend kg'], (x) => [trendMap.get(x.datum) ? zf1(trendMap.get(x.datum).wert) : null, trendMap.get(x.datum) ? zf1(trendMap.get(x.datum).trend) : null]),
@@ -362,15 +395,16 @@ function koerper() {
     const kfaMap = new Map(kfaAll.map((p) => [p.datum, p]));
     const kfaIn = kfaAll.filter((p) => p.datum >= zr.von && p.datum <= zr.bis);
     if (kfaIn.length) {
-      const ka = kfaIn.flatMap((p) => [p.wert, p.trend]);
+      const tk = ausschnitt(kfaMap);
       bloecke.push(h('h3', { class: 'chart-titel' }, 'Körperfett (%)'), mkChart({
-        y: { ...schoeneGrenzen(Math.min(...ka) - 0.5, Math.max(...ka) + 0.5, 3), fmt: (v) => zf1(v) },
+        ...achse(tk),
+        y: { ...st.engeGrenzen(kfaIn.flatMap((p) => [p.wert, p.trend]), 1.5), fmt: (v) => zf1(v) },
         ebenen: [
-          { art: 'linie', werte: t.map((x) => kfaMap.get(x.datum)?.wert ?? null), farbe: 'var(--orange)', ohneLinie: true, punkte: 'blass' },
-          { art: 'linie', werte: t.map((x) => kfaMap.get(x.datum)?.trend ?? null), farbe: 'var(--orange)', breite: 2, verbinde: true, punkte: 'keine' },
+          { art: 'linie', werte: tk.map((x) => kfaMap.get(x.datum)?.wert ?? null), farbe: 'var(--orange)', ohneLinie: true, punkte: 'blass' },
+          { art: 'linie', werte: tk.map((x) => kfaMap.get(x.datum)?.trend ?? null), farbe: 'var(--orange)', breite: 2, verbinde: true, punkte: 'keine' },
         ],
-        marker: { werte: t.map((x) => kfaMap.get(x.datum)?.trend ?? null), farbe: 'var(--orange)' }, hoehe: 130,
-        tafel: (i) => { const p = kfaMap.get(t[i].datum); return { titel: dkw(t[i].datum), text: p ? `${zf1(p.wert)} % · Trend ${zf1(p.trend)} %` : 'keine Messung' }; },
+        marker: { werte: tk.map((x) => kfaMap.get(x.datum)?.trend ?? null), farbe: 'var(--orange)' }, hoehe: 170,
+        tafel: (i) => { const p = kfaMap.get(tk[i].datum); return { titel: dkw(tk[i].datum), text: p ? `${zf1(p.wert)} % · Trend ${zf1(p.trend)} %` : 'keine Messung' }; },
         aria: `Körperfett: Trend ${zf1(kfaIn[kfaIn.length - 1].trend)} Prozent`,
         tabelle: tabelle(['KFA %'], (x) => [kfaMap.get(x.datum) ? zf1(kfaMap.get(x.datum).wert) : null]),
       }));
@@ -651,7 +685,7 @@ export async function render(el) {
     D, heute, zr, alle, tage, tageMap, trendAll, kraft, hist: D.hist, katalog: D.katalog, kurtag, ms, msTage: st.meilensteinTage(ms),
     letzterTag, alleMess: { kfa: messungenProTag(D.messungen.filter((m) => m.kfa != null)) },
     ax, umfang: st.umfangKennzahlen(umReihe), umfangMap: new Map(umReihe.map((e) => [e.datum, e])),
-    fenster: null,
+    fenster: null, roh, saetzeTag,
   };
   const bisAnzeige = zr.bis < heute ? zr.bis : heute;
   CTX.fenster = zr.modus === 'kur'
@@ -669,7 +703,7 @@ export async function render(el) {
 
   panel = breit() ? h('section', { class: 'karte v-karte detail-panel', 'aria-label': 'Tagesdetail' }) : null;
   const links = h('div', { class: 'spalte v-links' }, kalenderKarte(), highlights(), panel);
-  const rechts = h('div', { class: 'spalte v-rechts' }, koerper(), kraftKarte(), weitereThemen());
+  const rechts = h('div', { class: 'spalte v-rechts' }, analyseKnopf(), koerper(), kraftKarte(), weitereThemen());
   el.append(h('div', { class: 'seite verlauf' },
     h('div', { class: 'v-kopf' }, h('h1', { class: 'titel' }, 'Verlauf'), segment),
     hatKur ? null : h('p', { class: 'muted' }, 'Kurstart ist im Profil nicht gesetzt, daher nur die letzten 7 Tage.'),

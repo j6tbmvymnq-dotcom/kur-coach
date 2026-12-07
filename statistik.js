@@ -71,6 +71,29 @@ export function achsenTage(zr, heute, gesamt = false) {
   return datenListe(zr.von, bis);
 }
 
+/** Nur der Abschnitt mit Werten: -> [ersterIndex, letzterIndex + 1] (für slice) oder null ohne Werte */
+export function datenFenster(werte = []) {
+  const idx = werte.map((v, i) => (v == null ? -1 : i)).filter((i) => i >= 0);
+  return idx.length ? [idx[0], idx[idx.length - 1] + 1] : null;
+}
+
+/**
+ * Enge Y-Achse direkt um die Werte (kein Aufrunden auf ganze Schritte), damit Details sichtbar sind.
+ * minSpanne verhindert, dass reines Messrauschen bildfüllend wird. Schritte 0,1/0,2/0,5/1/2/5/10 (eine Nachkommastelle genügt).
+ */
+export function engeGrenzen(werte = [], minSpanne = 1, anzahl = 4) {
+  const w = werte.filter((v) => v != null && isFinite(v));
+  if (!w.length) return { min: 0, max: 1, ticks: [0, 1] };
+  let min = Math.min(...w), max = Math.max(...w);
+  const rand = (max - min) * 0.08;
+  min -= rand; max += rand;
+  if (max - min < minSpanne) { const m = (min + max) / 2; min = m - minSpanne / 2; max = m + minSpanne / 2; }
+  const schritt = [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50].find((x) => (max - min) / x <= anzahl + 1) || 100;
+  const ticks = [];
+  for (let k = Math.ceil(min / schritt - 1e-9); k * schritt <= max + 1e-9; k++) ticks.push(Math.round(k * schritt * 10) / 10);
+  return { min, max, ticks };
+}
+
 // ---------------------------------------------------------------- Gruppieren / Baseline
 export function nachDatum(arr = []) {
   const m = new Map();
