@@ -5,7 +5,7 @@ import { icon } from './icons.js';
 import { sheet, bestaetigen, feld, zahlInput } from './sheet.js';
 import { h, toast, zf1, zfEingabe, fehlerText } from './util.js';
 import { ladeReadiness } from './daten.js';
-import { startPause, stoppe, timerWiederherstellen, wakeLockAn, wakeLockAus, entsperreAudio, piep, trainingsModus } from './studio-timer.js';
+import { startPause, stoppe, timerWiederherstellen, wakeLockAn, wakeLockAus, signal, trainingsModus } from './studio-timer.js';
 
 const KATEGORIEN = { beine: 'Beine', ruecken: 'Rücken', brust: 'Brust', schulter: 'Schulter', arme: 'Arme', rumpf: 'Rumpf', cardio: 'Cardio' };
 const TECHNIK_HINWEIS = 'Erstes Mal: leichter Technik-Satz. Danach Satz für Satz um 5–10 % steigern (Isolation 2,5–5 %), bis 8–12 Wdh. mit 1–2 Wdh. Reserve gehen – ab diesem Gewicht zählen die Arbeitssätze.';
@@ -78,7 +78,7 @@ export async function zeigeSession(S, training) {
   function startCountdown(row, d, dr) {
     const dauer = Math.round(calc.zahl(dr.wdh) || 0);
     if (dauer <= 0) { toast('Bitte zuerst die Sekunden eingeben.'); return; }
-    entsperreAudio(); wakeLockAn();
+    wakeLockAn();
     const start = Date.now();
     const titel = h('div', { class: 'pause-label' }, 'Bereit');
     const zeit = h('div', { class: 'pause-zeit countdown-zeit', role: 'timer' }, '3');
@@ -93,8 +93,8 @@ export async function zeigeSession(S, training) {
       titel, zeit, h('button', { type: 'button', class: 'btn', onclick: abbrechen }, 'Abbrechen'));
     const aktual = () => {
       const p = gym.zeitPhase(start, dauer, Date.now());
-      if (p.phase === 'fertig') { ende(); piep(); dr.wdh = p.gehalten; haken(row, d, dr); return; }
-      if (p.phase === 'lauf' && titel.textContent !== 'Halten') piep(); // Startsignal nach dem Vorlauf
+      if (p.phase === 'fertig') { ende(); signal(); dr.wdh = p.gehalten; haken(row, d, dr); return; }
+      if (p.phase === 'lauf' && titel.textContent !== 'Halten') signal(); // Startsignal nach dem Vorlauf
       titel.textContent = p.phase === 'vorlauf' ? 'Bereit' : 'Halten';
       zeit.textContent = String(p.rest);
     };
